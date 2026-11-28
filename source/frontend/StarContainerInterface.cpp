@@ -45,6 +45,11 @@ ContainerPane::~ContainerPane() {
 }
 
 void ContainerPane::displayed() {
+  if (!m_containerInteractor->containerOpen()) {
+    dismiss();
+    return;
+  }
+
   auto container = m_containerInteractor->openContainer();
   auto guiConfig = container->containerGuiConfig();
 
@@ -97,6 +102,8 @@ void ContainerPane::displayed() {
   auto rightClickCallback = [this](size_t index) {
     if (m_expectingSwap != ExpectingSwap::None)
       return;
+
+    if (!m_containerInteractor->containerOpen()) return;
 
     if (ItemPtr slotItem = m_containerInteractor->openContainer()->itemBag()->at(index)) {
       auto swapItem = m_player->inventory()->swapSlotItem();
@@ -192,9 +199,10 @@ void ContainerPane::displayed() {
     setTitle(icon, container->containerDescription(), container->containerSubTitle());
   }
 
-  if (containsChild("objectImage"))
+  if (containsChild("objectImage") && m_containerInteractor->containerOpen()) {
     if (auto containerObject = as<Object>(m_containerInteractor->openContainer()))
       fetchChild<ImageWidget>("objectImage")->setDrawables(containerObject->cursorHintDrawables());
+  }
 
   m_expectingSwap = ExpectingSwap::None;
 
@@ -295,10 +303,12 @@ void ContainerPane::stopCrafting() {
 }
 
 void ContainerPane::toggleCrafting() {
-  if (m_containerInteractor->openContainer()->isCrafting())
-    stopCrafting();
-  else
-    startCrafting();
+  if (m_containerInteractor->containerOpen()) {
+    if (m_containerInteractor->openContainer()->isCrafting())
+      stopCrafting();
+    else
+      startCrafting();
+  }
 }
 
 void ContainerPane::clear() {
@@ -317,7 +327,7 @@ void ContainerPane::update(float dt) {
 
   m_itemBag->clearItems();
 
-  if (!m_containerInteractor->containerOpen()) {
+  if (!m_containerInteractor->containerOpen() || m_dismissed) {
     dismiss();
 
   } else {

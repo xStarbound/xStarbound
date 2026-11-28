@@ -26,7 +26,7 @@ PaneManager::PaneManager()
 void PaneManager::displayPane(PaneLayer paneLayer, PanePtr const& pane, DismissCallback onDismiss) {
   if (!m_displayedPanes[paneLayer].insertFront(pane, std::move(onDismiss)).second) {
     if (pane)
-      Logger::debug("PaneManager::displayPlane: Pane '{}' is already displayed, ignoring", pane->name());
+      Logger::debug("PaneManager::displayPane: Pane '{}' is already displayed, ignoring", pane->name());
     else
       Logger::warn("PaneManager::displayPane: No pane to display, ignoring");
     // throw GuiException("Pane displayed twice in PaneManager::displayPane");

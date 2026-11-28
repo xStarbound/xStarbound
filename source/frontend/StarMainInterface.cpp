@@ -930,6 +930,8 @@ void MainInterface::update(float dt) {
   if (auto container = m_client->worldClient()->get<ContainerEntity>(m_containerInteractor->openContainerId())) {
     if (!m_client->worldClient()->playerCanReachEntity(container->entityId()) || !container->isInteractive())
       m_containerInteractor->closeContainer();
+  } else {
+    m_containerInteractor->closeContainer();
   }
 
   if (m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow}) && !m_client->mainPlayer()->menuIndicatorOverridden())

@@ -1,15 +1,15 @@
 #include "StarCelestialGraphics.hpp"
-#include "StarJsonExtra.hpp"
-#include "StarLexicalCast.hpp"
+#include "StarAssets.hpp"
+#include "StarBiomeDatabase.hpp"
+#include "StarCelestialDatabase.hpp"
 #include "StarFormat.hpp"
 #include "StarImageProcessing.hpp"
-#include "StarCelestialDatabase.hpp"
+#include "StarJsonExtra.hpp"
+#include "StarLexicalCast.hpp"
+#include "StarLiquidsDatabase.hpp"
 #include "StarParallax.hpp"
 #include "StarRoot.hpp"
-#include "StarBiomeDatabase.hpp"
 #include "StarTerrainDatabase.hpp"
-#include "StarLiquidsDatabase.hpp"
-#include "StarAssets.hpp"
 
 namespace Star {
 
@@ -50,13 +50,15 @@ List<pair<String, float>> CelestialGraphics::drawWorld(
 
     // If the planet has water, then draw the corresponding water image as the
     // base layer, otherwise use the bottom most mask image.
-    if (terrestrialParameters->primarySurfaceLiquid != EmptyLiquidId && !liquidImages.empty()) {
-      String liquidBaseImage = liquidImages.replace("<liquid>", liquidsDatabase->liquidName(terrestrialParameters->primarySurfaceLiquid));
+    auto const& surfaceLiquid = terrestrialParameters->primarySurfaceLiquid;
+
+    // FezzedOne: No longer throws an exception in the nav screen when rendering a planet whose surface liquid comes from a removed mod.
+    if (terrestrialParameters->primarySurfaceLiquid != EmptyLiquidId && !liquidImages.empty() && liquidsDatabase->isValidLiquidId(surfaceLiquid)) {
+      String liquidBaseImage = liquidImages.replace("<liquid>", liquidsDatabase->liquidName(surfaceLiquid));
       layers.append({std::move(liquidBaseImage), imageScale});
     } else {
       if (baseCount > 0) {
-        String baseLayer = strf("{}?hueshift={}", baseImages.replace("<biome>",
-            terrestrialParameters->primaryBiome).replace("<num>", toString(baseCount)), terrestrialParameters->hueShift);
+        String baseLayer = strf("{}?hueshift={}", baseImages.replace("<biome>", terrestrialParameters->primaryBiome).replace("<num>", toString(baseCount)), terrestrialParameters->hueShift);
         layers.append({std::move(baseLayer), imageScale});
       }
     }
@@ -164,8 +166,10 @@ List<pair<String, String>> CelestialGraphics::worldHorizonImages(CelestialParame
     auto maskPerPlanetRange = jsonToVec2I(gfxConfig.get("maskPerPlanetRange"));
 
     auto biomeHueShift = "?" + imageOperationToString(HueShiftImageOperation::hueShiftDegrees(terrestrialParameters->hueShift));
+    auto const& surfaceLiquid = terrestrialParameters->primarySurfaceLiquid;
 
-    if (terrestrialParameters->primarySurfaceLiquid != EmptyLiquidId) {
+    // FezzedOne: No longer throws an exception on an orbiting ship when rendering a planet surface whose surface liquid comes from a removed mod.
+    if (surfaceLiquid != EmptyLiquidId && liquidsDatabase->isValidLiquidId(surfaceLiquid)) {
       auto seed = celestialParameters.seed();
       RandomSource rand(seed);
 
@@ -174,7 +178,7 @@ List<pair<String, String>> CelestialGraphics::worldHorizonImages(CelestialParame
       for (int i = 0; i < numPlanetMasks; ++i)
         masks.append(rand.randInt(numMasks[0], numMasks[1]));
 
-      String liquidBase = liquidTextures.replace("<liquid>", liquidsDatabase->liquidName(terrestrialParameters->primarySurfaceLiquid));
+      String liquidBase = liquidTextures.replace("<liquid>", liquidsDatabase->liquidName(surfaceLiquid));
       res.append(getLR(liquidBase));
 
       StringList planetMaskListL;
@@ -285,4 +289,4 @@ int CelestialGraphics::worldRadialPosition(CelestialDatabasePtr celestialDatabas
   return 0;
 }
 
-}
+} // namespace Star
