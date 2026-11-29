@@ -174,6 +174,7 @@ The following mods for xStarbound and/or OpenStarbound have special functionalit
 - [Chroma Colour Utils](https://steamcommunity.com/sharedfiles/filedetails/?id=3632274480) — requires xStarbound, oSBM or OpenStarbound.
 - [Clicky Keyboard UI Sounds](https://steamcommunity.com/sharedfiles/filedetails/?id=3476945792) — should be supported by xStarbound; report any issues.
 - [Complaint Department](https://steamcommunity.com/sharedfiles/filedetails/?id=3827182325) — requires xStarbound for some mod patches; should work on OpenStarbound and oSBM.
+- [Crew Commander](https://steamcommunity.com/sharedfiles/filedetails/?id=3847289190) — the keybinds require xStarbound or OpenStarbound client-side, and the remote crew deployment/dismissal feature requires xStarbound or OpenStarbound server-side (and works more reliably on xStarbound). The mod is otherwise compatible with retail Starbound, but must be installed on both the client and server to be useful, since NPCs are server-side; only clients using the functionality need the mod installed. For client-side controllable «crew» without the need for server-side mods, use xClient's `/add`, `/remove` and `/swap` in combination with xPlayer; note that xPlayer-controlled secondary characters have more limited autonomous functionality than real crew NPCs currently.
 - [Cumulative Dynamic Lights](https://steamcommunity.com/sharedfiles/filedetails/?id=3444407977) — requires xStarbound, oSBM or OpenStarbound.
 - [Custom Ship Capsule](https://steamcommunity.com/sharedfiles/filedetails/?id=3740868265) — requires xStarbound, oSBM or OpenStarbound. In multiplayer, must be installed on the server.
 - [Disable Parallax](https://steamcommunity.com/sharedfiles/filedetails/?id=3748974083) — requires xStarbound, oSBM or OpenStarbound.
@@ -375,6 +376,7 @@ The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due 
 - [Raptor's Metroid Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3541573028) — certain OpenStarbound scripting functionality required by this mod is not currently present in xStarbound; this may change in the future. Don't expect support from the author though.
   - **[Affects saves]** If this mod is not present, placed objects from this mod will log errors on xStarbound and be removed. On retail Starbound, the errors may cause world kicks or unloadable worlds.
 - [Remote Module](https://steamcommunity.com/sharedfiles/filedetails/?id=2943917766) — requires a Windows DLL attached to retail Starbound, so it won't work and is likely to log script errors.
+- [Slow Movement](https://steamcommunity.com/sharedfiles/filedetails/?id=3847884010) — depends on a patch to OpenStarbound's Mod Binds dialogue. Several settings are not visible or changeable with xStarbound's equivalent. Roleplayers should consider using FezzedTech on xStarbound instead for similar functionality.
 - [Stuck Energy Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3840290285) — is a fix for a (now) OpenStarbound-only bug (which may also manifest on oSBM) that has been fixed as of xStarbound v4.7.0.4, and is therefore redundant on xStarbound.
 - [Text to Speech Droids](https://steamcommunity.com/sharedfiles/filedetails/?id=2933125939) — depends on an obsolete DLL mod. Won't do anything.
 - [Worldweaver](https://steamcommunity.com/workshop/filedetails/discussion/3846301579/573807613531300300/) and its [Music Module](https://steamcommunity.com/sharedfiles/filedetails/?id=3846305225) — the core Worldweaver mod expects OpenStarbound's `input.mousePosition` for tooltip rendering and will throw an error without it. The Music Module depends on the core mod. An xSBCompat patch may be added if there is user demand.
@@ -388,9 +390,10 @@ The following mods have an author who is actively hostile to xStarbound:
 
 While the above mods may be compatible with xStarbound (with or without xSBCompat), no xSBCompat patch will be made for these mods due to the hostility of their author.
 
-The following mod depends on a Starbound fork other than OpenStarbound or xStarbound:
+The following mods depend on a Starbound fork other than xStarbound or mainline OpenStarbound:
 
-- [Forgemaster's Inventory - Main Inventory](https://steamcommunity.com/sharedfiles/filedetails/?id=3813931790) — depends on a custom OpenStarbound patch/fork cretaed by its author. xStarbound support for scripted inventory replacements based on the author's patch may be added if there is demand.
+- [Forgemaster's Inventory - Main Inventory](https://steamcommunity.com/sharedfiles/filedetails/?id=3813931790) — depends on a custom OpenStarbound patch/fork created by its author. xStarbound support for scripted inventory replacements based on the author's patch may be added if there is demand.
+- [Codex - Tooltips for Crafting Recipes](https://steamcommunity.com/sharedfiles/filedetails/?id=3845135358) — depends on a nightly build of an [OpenStarbound fork](https://github.com/Dessix/OpenStarbound/tree/tooltip-hook) created by its author; will not work on any other Starbound fork. The necessary extensions may be added to xStarbound if there is demand.
 
 The following mods are dependent on legacy DLLs and thus at least partially _incompatible_ with xStarbound:
 
