@@ -26,7 +26,16 @@ public:
   void loadEffectConfig(String const& name, Json const& effectConfig, StringMap<String> const& shaders) override;
 
   void setEffectParameter(String const& parameterName, RenderEffectParameter const& parameter) override;
+  void setEffectScriptableParameter(String const& effectName, String const& parameterName, RenderEffectParameter const& parameter) override;
+  Maybe<RenderEffectParameter> getEffectScriptableParameter(String const& effectName, String const& parameterName) override;
+  Maybe<VariantTypeIndex> getEffectScriptableParameterType(String const& effectName, String const& parameterName) override;
+  void setGlobalEffectParameter(String const& parameterName, RenderEffectParameter const& parameter) override;
+  Maybe<RenderEffectParameter> getGlobalEffectParameter(String const& parameterName) const override;
   void setEffectTexture(String const& textureName, Image const& image) override;
+  void setTexture(String const& textureName, Image const& image) override;
+  void setTileGridSize(Vec2U tileGridSize) override;
+  Vec2U currentFrameBufferSize() const override;
+  String currentEffectName() const override;
 
   void setScissorRect(Maybe<RectI> const& scissorRect) override;
 
@@ -150,6 +159,7 @@ private:
     GLint parameterUniform = -1;
     VariantTypeIndex parameterType = 0;
     Maybe<RenderEffectParameter> parameterValue;
+    bool scriptable = false;
   };
 
   struct EffectTexture {
@@ -160,34 +170,70 @@ private:
     GLint textureSizeUniform = -1;
     RefPtr<GlLoneTexture> textureValue;
   };
-  
+
   struct GlFrameBuffer : RefCounter {
+    enum class SizeMode : uint8_t {
+      Screen,
+      Fixed,
+      TileGrid
+    };
+
     GLuint id = 0;
     RefPtr<GlLoneTexture> texture;
+    List<RefPtr<GlLoneTexture>> extraAttachments;
+
+    bool hasAlt = false;
+    bool swapped = false;
+    GLuint altId = 0;
+    RefPtr<GlLoneTexture> altTexture;
+    List<RefPtr<GlLoneTexture>> altExtraAttachments;
 
     Json config;
+    JsonArray attachmentConfigs;
+    Maybe<String> explicitFormat;
+    SizeMode sizeMode = SizeMode::Screen;
+    unsigned sizeDiv = 1;
+    unsigned sizeMul = 1;
+    Maybe<Vec2U> overrideSize;
+    Vec2U currentSize = Vec2U(256, 256);
+    bool alpha = false;
+    bool clear = true;
     bool blitted = false;
 
     GlFrameBuffer(Json const& config);
     ~GlFrameBuffer();
+
+    void enableAlt();
+    void resize(Vec2U const& newSize);
+    GLuint drawId() const;
+    GLuint readId(bool useAlt) const;
+    RefPtr<GlLoneTexture> resolveForSampling(bool useAlt, unsigned attachmentIdx = 0);
+    void swap();
   };
 
   class Effect {
   public:
+    String name;
     GLuint program = 0;
     Json config;
+    bool includeVBTextures = true;
+    bool doubleBuffered = false;
+    BlendMode blendMode = BlendMode::Alpha;
     StringMap<EffectParameter> parameters;
     StringMap<EffectTexture> textures;
 
-    StringMap<GLuint> attributes;
-    StringMap<GLuint> uniforms;
+    StringMap<GLint> attributes;
+    StringMap<GLint> uniforms;
+    StringMap<GLint> globalUniforms;
 
-    GLuint getAttribute(String const& name);
-    GLuint getUniform(String const& name);
+    GLint getAttribute(String const& name);
+    GLint getUniform(String const& name);
   };
 
   static bool logGlErrorSummary(String prefix);
   static void uploadTextureImage(PixelFormat pixelFormat, Vec2U size, uint8_t const* data);
+  static void parseGlTextureFormat(Maybe<String> const& explicitFormat, bool alpha, GLenum& internalFormat, GLenum& format, GLenum& type);
+  static void uploadUniformValue(GLint loc, RenderEffectParameter const& value);
 
   static RefPtr<GlLoneTexture> createGlTexture(Image const& texture, TextureAddressing addressing, TextureFiltering filtering);
 
@@ -198,12 +244,16 @@ private:
   void renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F const& transformation);
 
   void setupGlUniforms(Effect& effect);
+  void applyBlendMode(BlendMode mode);
+  void updateFrameBufferSizes();
+  Vec2U targetFrameBufferSize(GlFrameBuffer const& fb) const;
 
   RefPtr<OpenGl20Renderer::GlFrameBuffer> getGlFrameBuffer(String const& id);
-  void blitGlFrameBuffer(RefPtr<OpenGl20Renderer::GlFrameBuffer> const& frameBuffer);
-  void switchGlFrameBuffer(RefPtr<OpenGl20Renderer::GlFrameBuffer> const& frameBuffer);
+  void blitGlFrameBuffer(RefPtr<OpenGl20Renderer::GlFrameBuffer> const& frameBuffer, bool useAlt = false);
+  void switchGlFrameBuffer(RefPtr<OpenGl20Renderer::GlFrameBuffer> const& frameBuffer, bool swapBefore = false);
 
   Vec2U m_screenSize;
+  Vec2U m_tileGridSize = Vec2U(64, 64);
 
   GLuint m_program = 0;
 
@@ -216,13 +266,18 @@ private:
   List<GLint> m_textureUniforms = {};
   List<GLint> m_textureSizeUniforms = {};
   GLint m_screenSizeUniform = -1;
+  GLint m_renderTargetSizeUniform = -1;
+  GLint m_fullScreenSizeUniform = -1;
   GLint m_vertexTransformUniform = -1;
 
   StringMap<Effect> m_effects;
-  Effect* m_currentEffect;
+  Effect* m_currentEffect = nullptr;
+  StringMap<RenderEffectParameter> m_globalParameters;
 
+  StringMap<RefPtr<GlLoneTexture>> m_textures;
   StringMap<RefPtr<GlFrameBuffer>> m_frameBuffers;
   RefPtr<GlFrameBuffer> m_currentFrameBuffer;
+  BlendMode m_currentBlendMode = BlendMode::Alpha;
 
   RefPtr<GlTexture> m_whiteTexture;
 

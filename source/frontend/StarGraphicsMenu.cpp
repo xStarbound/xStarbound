@@ -9,11 +9,12 @@
 #include "StarOrderedSet.hpp"
 #include "StarPlayer.hpp"
 #include "StarRoot.hpp"
+#include "StarShadersMenu.hpp"
 #include "StarSliderBar.hpp"
 
 namespace Star {
 
-GraphicsMenu::GraphicsMenu() {
+GraphicsMenu::GraphicsMenu(PaneManager* manager) : m_paneManager(manager) {
   GuiReader reader;
   reader.registerCallback("cancel",
       [&](Widget*) {
@@ -89,6 +90,15 @@ GraphicsMenu::GraphicsMenu() {
     Player::s_headRotation = checked;
     syncGui();
   });
+  reader.registerCallback("pathTracedLightingCheckbox", [=](Widget*) {
+    bool checked = fetchChild<ButtonWidget>("pathTracedLightingCheckbox")->isChecked();
+    m_localChanges.set("pathTracedLighting", checked);
+    Root::singleton().configuration()->set("pathTracedLighting", checked);
+    syncGui();
+  });
+  reader.registerCallback("showShaders", [=](Widget*) {
+    displayShaders();
+  });
 
   auto assets = Root::singleton().assets();
 
@@ -103,6 +113,9 @@ GraphicsMenu::GraphicsMenu() {
   fetchChild<SliderBarWidget>("resSlider")->setRange(0, m_resList.size() - 1, 1);
   fetchChild<SliderBarWidget>("zoomSlider")->setRange(0, m_zoomList.size() - 1, 1);
   fetchChild<SliderBarWidget>("interfaceScaleSlider")->setRange(0, m_interfaceScaleList.size() - 1, 1);
+
+  if (assets->assetExists("/interface/xsb/shaders/shaders.config"))
+    m_shadersMenu = makeObject<ShadersMenu>(assets->json("/interface/xsb/shaders/shaders.config"));
 
   initConfig();
   syncGui();
@@ -143,7 +156,8 @@ StringList const GraphicsMenu::ConfigKeys = {
     "limitTextureAtlasSize",
     "useMultiTexturing",
     "monochromeLighting",
-    "playerHeadRotation"};
+    "playerHeadRotation",
+    "pathTracedLighting"};
 
 void GraphicsMenu::initConfig() {
   auto configuration = Root::singleton().configuration();
@@ -198,6 +212,13 @@ void GraphicsMenu::syncGui() {
   fetchChild<ButtonWidget>("multiTextureCheckbox")->setChecked(m_localChanges.get("useMultiTexturing").optBool().value(true));
   fetchChild<ButtonWidget>("monochromeCheckbox")->setChecked(m_localChanges.get("monochromeLighting").toBool());
   fetchChild<ButtonWidget>("headRotationCheckbox")->setChecked(m_localChanges.get("playerHeadRotation").optBool().value(true));
+  if (auto ptCheckbox = findChild<ButtonWidget>("pathTracedLightingCheckbox"))
+    ptCheckbox->setChecked(m_localChanges.get("pathTracedLighting").optBool().value(true));
+}
+
+void GraphicsMenu::displayShaders() {
+  if (m_paneManager && m_shadersMenu)
+    m_paneManager->displayPane(PaneLayer::ModalWindow, m_shadersMenu);
 }
 
 void GraphicsMenu::apply() {

@@ -2,14 +2,16 @@
 #define STAR_GRAPHICS_MENU_HPP
 
 #include "StarPane.hpp"
+#include "StarPaneManager.hpp"
 
 namespace Star {
 
+STAR_CLASS(ShadersMenu);
 STAR_CLASS(GraphicsMenu);
 
 class GraphicsMenu : public Pane {
 public:
-  GraphicsMenu();
+  GraphicsMenu(PaneManager* manager = nullptr);
 
   void show() override;
   void dismissed() override;
@@ -24,12 +26,15 @@ private:
 
   void apply();
   void applyWindowSettings();
+  void displayShaders();
 
   List<Vec2U> m_resList;
   List<float> m_zoomList;
   List<float> m_interfaceScaleList;
 
   JsonObject m_localChanges;
+  ShadersMenuPtr m_shadersMenu;
+  PaneManager* m_paneManager;
 };
 
 }

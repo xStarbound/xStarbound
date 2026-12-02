@@ -1,4 +1,9 @@
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include "StarWorldClient.hpp"
+#include "StarLiquidsDatabase.hpp"
+#include "StarMaterialDatabase.hpp"
 #include "StarAggressiveEntity.hpp"
 #include "StarBiome.hpp"
 #include "StarCurve25519.hpp"
@@ -563,63 +568,857 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   renderData.tileMinPosition = tileRange.min();
   renderData.lightMinPosition = lightRange.min();
 
+  auto particleLightSources = m_particles->lightSources();
+  bool fancyLighting = Root::singleton().configuration()->get("pathTracedLighting").optBool().value(true);
+
+  // Extract world-space optical material grids and dynamic light buffer for the GPU shader engine
+  {
+    ZoneScopedN("World shader data packing");
+    constexpr int ShaderGridPadding = 32;
+
+    RectI gridRect = window.padded(ShaderGridPadding);
+    Vec2I gridOrigin = gridRect.min();
+    unsigned gridW = (unsigned)max(1, gridRect.width());
+    unsigned gridH = (unsigned)max(1, gridRect.height());
+
+    auto& sd = renderData.shaderData;
+    sd.tileGridOrigin = gridOrigin;
+    sd.tileGridSize = Vec2U(gridW, gridH);
+    if (sd.tileOptical.size() != sd.tileGridSize)
+      sd.tileOptical.reset(sd.tileGridSize, PixelFormat::RGBA_F);
+    if (sd.tileAlbedo.size() != sd.tileGridSize)
+      sd.tileAlbedo.reset(sd.tileGridSize, PixelFormat::RGBA32);
+    if (sd.tileBackground.size() != sd.tileGridSize)
+      sd.tileBackground.reset(sd.tileGridSize, PixelFormat::RGBA32);
+    if (sd.tileEmission.size() != sd.tileGridSize)
+      sd.tileEmission.reset(sd.tileGridSize, PixelFormat::RGBA_F);
+    if (sd.tileShape.size() != sd.tileGridSize)
+      sd.tileShape.reset(sd.tileGridSize, PixelFormat::RGBA32);
+
+    float* opticalData = (float*)sd.tileOptical.data();
+    uint8_t* albedoData = sd.tileAlbedo.data();
+    uint8_t* bgData = sd.tileBackground.data();
+    float* emissionData = (float*)sd.tileEmission.data();
+    uint8_t* shapeData = sd.tileShape.data();
+
+    size_t tileCount = (size_t)gridW * (size_t)gridH;
+    std::memset(opticalData, 0, tileCount * 4 * sizeof(float));
+    std::memset(albedoData, 0, tileCount * 4);
+    std::memset(bgData, 0, tileCount * 4);
+    std::memset(emissionData, 0, tileCount * 4 * sizeof(float));
+    std::memset(shapeData, 0, tileCount * 4);
+
+    auto materialDatabase = Root::singleton().materialDatabase();
+    auto liquidsDatabase = Root::singleton().liquidsDatabase();
+
+    // Computes Starbound's slopedmaterialtemplate.config 8-bit corner cut mask for sloped tiles
+    auto computeSlopeMask = [&](int wx, int wy, MaterialId selfMat, bool foreground) -> uint8_t {
+      auto eq = [&](int dx, int dy) -> bool {
+        auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
+        return (foreground ? nt.foreground : nt.background) == selfMat;
+      };
+      bool hasL  = eq(-1,  0), hasR  = eq( 1,  0), hasU  = eq( 0,  1), hasD  = eq( 0, -1);
+      bool hasUL = eq(-1,  1), hasUR = eq( 1,  1), hasLL = eq(-1, -1), hasLR = eq( 1, -1);
+      uint8_t mask = 0;
+      if (!hasL && !hasU && !hasUL)
+        mask |= (hasLL || hasUR) ? (1u << 0) : (1u << 4);
+      if (!hasR && !hasU && !hasUR)
+        mask |= (hasLR || hasUL) ? (1u << 1) : (1u << 5);
+      if (!hasL && !hasD && !hasLL)
+        mask |= (hasUL || hasLR) ? (1u << 2) : (1u << 6);
+      if (!hasR && !hasD && !hasLR)
+        mask |= (hasUR || hasLL) ? (1u << 3) : (1u << 7);
+      return mask;
+    };
+
+    m_tileArray->tileEvalColumnsParallel(gridRect, [&](Vec2I const& pos, ClientTile const* column, size_t ySize) {
+      int gx = pos[0] - gridOrigin[0];
+      if (gx < 0 || gx >= (int)gridW)
+        return;
+
+      for (size_t y = 0; y < ySize; ++y) {
+        int gy = pos[1] + (int)y - gridOrigin[1];
+        if (gy < 0 || gy >= (int)gridH)
+          continue;
+
+        auto const& tile = column[y];
+        size_t idx = ((size_t)gy * gridW + (size_t)gx) * 4;
+        int wx = pos[0];
+        int wy = pos[1] + (int)y;
+
+        Vec3F fgAbs(0.0f, 0.0f, 0.0f);
+        Vec3F fgAlbedo(0.0f, 0.0f, 0.0f);
+        float optClass = 0.0f;
+        float reflectivity = 0.0f;
+        float specularity = 0.25f;
+        uint8_t fgSlopeMask = 0;
+        float liquidFill = (tile.liquid.liquid != EmptyLiquidId && tile.liquid.level > 0.02f)
+            ? clamp(tile.liquid.level, 0.0f, 1.0f) : 0.0f;
+
+        if (isRealMaterial(tile.foreground) || tile.foreground == StructureMaterialId) {
+          auto const& prof = materialDatabase->materialOpticalProfile(tile.foreground);
+          MaterialDatabase::resolveOpticalColors(prof, tile.foregroundHueShift, tile.foregroundColorVariant, fgAlbedo, fgAbs);
+          optClass = prof.opticalClass;
+          reflectivity = prof.reflectivity;
+          specularity = prof.specularity;
+          if (prof.isSloped)
+            fgSlopeMask = computeSlopeMask(wx, wy, tile.foreground, true);
+        } else if (!tile.foregroundLightTransparent) {
+          // Closed doors and solid dynamic/object collision tiles (ObjectSolidMaterialId / CollisionKind::Dynamic)
+          fgAbs = Vec3F(1.35f, 1.65f, 2.05f);
+          fgAlbedo = Vec3F(0.46f, 0.37f, 0.28f);
+          optClass = 0.90f;
+          reflectivity = 0.55f;
+          specularity = 0.40f;
+        } else if (liquidFill > 0.0f) {
+          if (auto liq = liquidsDatabase->liquidSettings(tile.liquid.liquid)) {
+            fgAbs = liq->opticalAbsorption * (0.35f + 0.65f * liquidFill);
+            fgAlbedo = Vec3F(liq->liquidColor[0] / 255.0f, liq->liquidColor[1] / 255.0f, liq->liquidColor[2] / 255.0f);
+            optClass = 0.05f + 0.18f * liquidFill;
+            reflectivity = liq->opticalScatter * liquidFill;
+            specularity = 0.80f;
+          }
+        }
+
+        opticalData[idx + 0] = fgAbs[0];
+        opticalData[idx + 1] = fgAbs[1];
+        opticalData[idx + 2] = fgAbs[2];
+        opticalData[idx + 3] = optClass;
+
+        albedoData[idx + 0] = (uint8_t)clamp<int>((int)(fgAlbedo[0] * 255.0f + 0.5f), 0, 255);
+        albedoData[idx + 1] = (uint8_t)clamp<int>((int)(fgAlbedo[1] * 255.0f + 0.5f), 0, 255);
+        albedoData[idx + 2] = (uint8_t)clamp<int>((int)(fgAlbedo[2] * 255.0f + 0.5f), 0, 255);
+        albedoData[idx + 3] = (uint8_t)clamp<int>((int)(reflectivity * 255.0f + 0.5f), 0, 255);
+
+        Vec3F bgAlbedo(0.0f, 0.0f, 0.0f);
+        float bgOpacity = 0.0f;
+        uint8_t bgSlopeMask = 0;
+        if (isRealMaterial(tile.background) || tile.background == StructureMaterialId) {
+          auto const& bgProf = materialDatabase->materialOpticalProfile(tile.background);
+          Vec3F unusedBgAbs;
+          MaterialDatabase::resolveOpticalColors(bgProf, tile.backgroundHueShift, tile.backgroundColorVariant, bgAlbedo, unusedBgAbs);
+          if (tile.backgroundLightTransparent)
+            bgOpacity = bgProf.chromaticTransmission ? 0.35f : 0.15f;
+          else
+            bgOpacity = 1.0f;
+          if (bgProf.isSloped)
+            bgSlopeMask = computeSlopeMask(wx, wy, tile.background, false);
+          if (optClass <= 0.01f)
+            specularity = bgProf.specularity;
+        }
+
+        bgData[idx + 0] = (uint8_t)clamp<int>((int)(bgAlbedo[0] * 255.0f + 0.5f), 0, 255);
+        bgData[idx + 1] = (uint8_t)clamp<int>((int)(bgAlbedo[1] * 255.0f + 0.5f), 0, 255);
+        bgData[idx + 2] = (uint8_t)clamp<int>((int)(bgAlbedo[2] * 255.0f + 0.5f), 0, 255);
+        bgData[idx + 3] = (uint8_t)clamp<int>((int)(bgOpacity * 255.0f + 0.5f), 0, 255);
+
+        // 4-way same-material connectivity mask for seamless connected-tile normal mapping:
+        // bits 0..3 = foreground (L, R, D, U), bits 4..7 = background (L, R, D, U)
+        uint8_t connMask = 0;
+        if (isRealMaterial(tile.foreground) || tile.foreground == StructureMaterialId) {
+          auto sameFg = [&](int dx, int dy) -> bool {
+            auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
+            return nt.foreground == tile.foreground
+                && nt.foregroundColorVariant == tile.foregroundColorVariant
+                && nt.foregroundHueShift == tile.foregroundHueShift;
+          };
+          if (sameFg(-1,  0)) connMask |= (1u << 0);
+          if (sameFg( 1,  0)) connMask |= (1u << 1);
+          if (sameFg( 0, -1)) connMask |= (1u << 2);
+          if (sameFg( 0,  1)) connMask |= (1u << 3);
+        }
+        if (isRealMaterial(tile.background) || tile.background == StructureMaterialId) {
+          auto sameBg = [&](int dx, int dy) -> bool {
+            auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
+            return nt.background == tile.background
+                && nt.backgroundColorVariant == tile.backgroundColorVariant
+                && nt.backgroundHueShift == tile.backgroundHueShift;
+          };
+          if (sameBg(-1,  0)) connMask |= (1u << 4);
+          if (sameBg( 1,  0)) connMask |= (1u << 5);
+          if (sameBg( 0, -1)) connMask |= (1u << 6);
+          if (sameBg( 0,  1)) connMask |= (1u << 7);
+        }
+
+        shapeData[idx + 0] = fgSlopeMask;
+        shapeData[idx + 1] = bgSlopeMask;
+        shapeData[idx + 2] = (uint8_t)clamp<int>((int)(specularity * 255.0f + 0.5f), 0, 255);
+        shapeData[idx + 3] = connMask;
+
+        Vec3F emit(0.0f, 0.0f, 0.0f);
+        if (tile.foreground != EmptyMaterialId || tile.foregroundMod != NoModId)
+          emit += materialDatabase->radiantLight(tile.foreground, tile.foregroundMod);
+        if (liquidFill > 0.0f)
+          emit += liquidsDatabase->radiantLight(tile.liquid);
+        if (tile.foregroundLightTransparent && (tile.background != EmptyMaterialId || tile.backgroundMod != NoModId))
+          emit += materialDatabase->radiantLight(tile.background, tile.backgroundMod);
+
+        emissionData[idx + 0] = emit[0];
+        emissionData[idx + 1] = emit[1];
+        emissionData[idx + 2] = emit[2];
+        emissionData[idx + 3] = liquidFill;
+      }
+    });
+
+    // Pack dynamic world light sources (entities + particles) in grid-relative coordinates
+    bool simplifiedLighting = true;
+    auto simpCfg = Root::singleton().configuration()->getPath("postProcessGroups.fancyLighting.parameters.ptSimplifiedLighting");
+    if (!simpCfg.isNull()) {
+      if (simpCfg.isType(Json::Type::Bool))
+        simplifiedLighting = simpCfg.toBool();
+      else if (simpCfg.isType(Json::Type::Int) || simpCfg.isType(Json::Type::Float))
+        simplifiedLighting = simpCfg.toFloat() > 0.5f;
+    }
+
+    struct PackedGpuLight {
+      Vec2F gridPos;
+      float radius;
+      float flags;
+      Vec3F color;
+      float intensity;
+      Vec2F beamDir;
+      float pointBeam;
+      float beamAmbience;
+      float emitterRadius;
+      Vec2F areaHalf;
+      float priority;
+    };
+
+    Vec2F gridCenter((float)gridW * 0.5f, (float)gridH * 0.5f);
+    List<PackedGpuLight> rawLights;
+    rawLights.reserve(renderLightSources.size());
+
+    auto resolveGridPos = [&](Vec2F const& pos) -> Vec2F {
+      float xFloor = floor(pos[0]);
+      float xOffset = (float)m_geometry.pdiff((int)xFloor, gridOrigin[0]) + (pos[0] - xFloor);
+      return Vec2F(xOffset, pos[1] - (float)gridOrigin[1]);
+    };
+
+    auto spillLightToEmission = [&](Vec2F const& gp, Vec3F const& col, float scale) {
+      int gx = (int)floor(gp[0]);
+      int gy = (int)floor(gp[1]);
+      if (gx < 0 || gx >= (int)gridW || gy < 0 || gy >= (int)gridH)
+        return;
+      size_t idx = ((size_t)gy * gridW + (size_t)gx) * 4;
+      Vec3F add = vmin(col * scale, Vec3F::filled(1.5f));
+      emissionData[idx + 0] = min(emissionData[idx + 0] + add[0], 3.0f);
+      emissionData[idx + 1] = min(emissionData[idx + 1] + add[1], 3.0f);
+      emissionData[idx + 2] = min(emissionData[idx + 2] + add[2], 3.0f);
+    };
+
+    for (auto const& light : renderLightSources) {
+      Vec3F lightColor = Color::v3bToFloat(light.color);
+      float maxI = max(lightColor[0], max(lightColor[1], lightColor[2]));
+      if (maxI <= 0.004f)
+        continue;
+      Vec2F gp = resolveGridPos(light.position);
+      float baseRange = light.pointLight ? 38.0f : 30.0f;
+      float radius = clamp(maxI * baseRange, 6.0f, 48.0f);
+      if (gp[0] < -radius || gp[0] > (float)gridW + radius || gp[1] < -radius || gp[1] > (float)gridH + radius)
+        continue;
+      Vec2F beamDir = Vec2F(1.0f, 0.0f).rotate(light.beamAngle);
+      float emitterRadius = (light.pointLight && light.pointBeam > 0.25f) ? 0.22f
+          : (light.pointLight ? 0.34f : 0.48f);
+      float distSq = (gp - gridCenter).magnitudeSquared();
+      float beamBoost = (light.pointBeam > 0.25f) ? 2.5f : 1.0f;
+      float priority = (maxI * radius * beamBoost) / (1.0f + distSq * 0.0025f);
+      rawLights.append(PackedGpuLight{
+          gp, radius, light.pointLight ? 1.0f : 0.0f,
+          lightColor, maxI,
+          beamDir, light.pointBeam, light.beamAmbience,
+          emitterRadius, Vec2F(0.0f, 0.0f), priority
+        });
+    }
+
+    List<PackedGpuLight> gpuLights;
+    gpuLights.reserve(rawLights.size() + 16);
+
+    if (simplifiedLighting && rawLights.size() > 1) {
+      // Coalesce touching/nearby lights of >= 95% similar color into extended area lights
+      // with smooth center-to-edge coverage (never merging directional spotlights or across solid walls!)
+      float mergeDist = (rawLights.size() > 45) ? 2.85f : 2.15f;
+      float mergeDistSq = mergeDist * mergeDist;
+      constexpr float MaxClusterSpan = 10.0f;
+
+      auto colorsSimilar95 = [](Vec3F const& a, float ia, Vec3F const& b, float ib) -> bool {
+        float minI = min(ia, ib);
+        float maxI = max(ia, ib);
+        if (maxI <= 1e-4f || (minI / maxI) < 0.45f)
+          return false;
+        float lenA = a.magnitude();
+        float lenB = b.magnitude();
+        if (lenA <= 1e-4f || lenB <= 1e-4f)
+          return false;
+        float cosSim = (a * b) / (lenA * lenB);
+        return cosSim >= 0.95f;
+      };
+
+      auto wallBetween = [&](Vec2F const& p1, Vec2F const& p2) -> bool {
+        Vec2F mid = (p1 + p2) * 0.5f;
+        int wx = m_geometry.xwrap(gridOrigin[0] + (int)floor(mid[0]));
+        int wy = gridOrigin[1] + (int)floor(mid[1]);
+        auto const& tile = m_tileArray->tile(Vec2I(wx, wy));
+        return !tile.foregroundLightTransparent;
+      };
+
+      struct AreaCluster {
+        Vec2F minPos;
+        Vec2F maxPos;
+        Vec2F lastPos;
+        Vec3F sumColor;
+        Vec3F refColor;
+        float refIntensity;
+        float maxRadius;
+        float flags;
+        float maxPriority;
+        int count;
+        List<Vec2F> memberPositions;
+      };
+
+      List<AreaCluster> clusters;
+      clusters.reserve(rawLights.size());
+
+      for (auto const& l : rawLights) {
+        if (l.pointBeam > 0.10f) {
+          gpuLights.append(l);
+          continue;
+        }
+
+        bool merged = false;
+        for (auto& c : clusters) {
+          if (!colorsSimilar95(c.refColor, c.refIntensity, l.color, l.intensity))
+            continue;
+
+          Vec2F newMin = vmin(c.minPos, l.gridPos);
+          Vec2F newMax = vmax(c.maxPos, l.gridPos);
+          if ((newMax[0] - newMin[0]) > MaxClusterSpan || (newMax[1] - newMin[1]) > MaxClusterSpan)
+            continue;
+
+          bool nearMember = false;
+          for (auto const& mp : c.memberPositions) {
+            if ((l.gridPos - mp).magnitudeSquared() <= mergeDistSq && !wallBetween(mp, l.gridPos)) {
+              nearMember = true;
+              break;
+            }
+          }
+          if (!nearMember)
+            continue;
+
+          c.minPos = newMin;
+          c.maxPos = newMax;
+          c.lastPos = l.gridPos;
+          c.sumColor += l.color;
+          c.maxRadius = max(c.maxRadius, l.radius);
+          c.maxPriority = max(c.maxPriority, l.priority);
+          c.count += 1;
+          c.memberPositions.append(l.gridPos);
+          merged = true;
+          break;
+        }
+
+        if (!merged) {
+          AreaCluster nc{l.gridPos, l.gridPos, l.gridPos, l.color, l.color, l.intensity, l.radius, l.flags, l.priority, 1, {l.gridPos}};
+          clusters.append(std::move(nc));
+        }
+      }
+
+      for (auto const& c : clusters) {
+        Vec2F center = (c.minPos + c.maxPos) * 0.5f;
+        Vec2F areaHalf = (c.maxPos - c.minPos) * 0.5f;
+        Vec3F avgColor = c.sumColor / (float)c.count;
+        float groupBoost = (c.count > 1) ? min(1.0f + 0.38f * log2f((float)c.count), 2.25f) : 1.0f;
+        Vec3F finalColor = avgColor * groupBoost;
+        float finalI = max(finalColor[0], max(finalColor[1], finalColor[2]));
+        float maxHalf = max(areaHalf[0], areaHalf[1]);
+        float radius = clamp(c.maxRadius + 0.45f * maxHalf, 6.0f, 48.0f);
+        float emitterRadius = (c.count > 1)
+            ? clamp(0.45f + 0.28f * maxHalf, 0.35f, 1.35f)
+            : (c.flags == 1.0f ? 0.34f : 0.48f);
+        float distSq = (center - gridCenter).magnitudeSquared();
+        float priority = max(c.maxPriority, (finalI * radius) / (1.0f + distSq * 0.0025f)) * (1.0f + 0.08f * min(c.count, 8));
+        gpuLights.append(PackedGpuLight{
+            center, radius, c.flags,
+            finalColor, finalI,
+            Vec2F(1.0f, 0.0f), 0.0f, 1.0f,
+            emitterRadius, areaHalf, priority
+          });
+      }
+    } else {
+      gpuLights = std::move(rawLights);
+    }
+
+    // Cluster nearby particle/projectile lights so dense trails don't stack blinding additive energy or bloat GPU loops
+    struct ParticleCluster {
+      Vec2F posSum;
+      Vec2F minPos;
+      Vec2F maxPos;
+      float weightSum;
+      Vec3F maxColor;
+      Vec3F sumColor;
+      int count;
+    };
+    List<ParticleCluster> particleClusters;
+    float pClusterDistSq = simplifiedLighting ? 4.0f : 2.25f;
+
+    for (auto const& pl : particleLightSources) {
+      Vec3F pColor = Color::v3bToFloat(pl.second);
+      float maxI = max(pColor[0], max(pColor[1], pColor[2]));
+      if (maxI <= 0.008f)
+        continue;
+      Vec2F gp = resolveGridPos(pl.first);
+      if (gp[0] < -20.0f || gp[0] > (float)gridW + 20.0f || gp[1] < -20.0f || gp[1] > (float)gridH + 20.0f)
+        continue;
+
+      bool merged = false;
+      for (auto& c : particleClusters) {
+        Vec2F center = c.posSum / c.weightSum;
+        if ((gp - center).magnitudeSquared() <= pClusterDistSq) {
+          c.posSum += gp * maxI;
+          c.minPos = vmin(c.minPos, gp);
+          c.maxPos = vmax(c.maxPos, gp);
+          c.weightSum += maxI;
+          c.maxColor = vmax(c.maxColor, pColor);
+          c.sumColor += pColor;
+          ++c.count;
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) {
+        particleClusters.append(ParticleCluster{gp * maxI, gp, gp, maxI, pColor, pColor, 1});
+      }
+    }
+
+    for (auto const& c : particleClusters) {
+      Vec2F gp = c.posSum / c.weightSum;
+      Vec2F areaHalf = simplifiedLighting ? vmin((c.maxPos - c.minPos) * 0.5f, Vec2F::filled(2.5f)) : Vec2F(0.0f, 0.0f);
+      float extraBoost = 1.0f + 0.16f * logf((float)c.count);
+      Vec3F col = c.maxColor * extraBoost;
+      float maxI = max(col[0], max(col[1], col[2]));
+      float radius = clamp(maxI * 15.0f, 3.0f, 20.0f);
+      if (gp[0] < -radius || gp[0] > (float)gridW + radius || gp[1] < -radius || gp[1] > (float)gridH + radius)
+        continue;
+      float distSq = (gp - gridCenter).magnitudeSquared();
+      float priority = (maxI * radius * 0.65f) / (1.0f + distSq * 0.003f);
+      gpuLights.append(PackedGpuLight{
+          gp, radius, 3.0f,
+          col, maxI,
+          Vec2F(1.0f, 0.0f), 0.0f, 1.0f,
+          0.36f, areaHalf, priority
+        });
+    }
+
+    constexpr size_t MaxActiveGpuLights = 128;
+    if (gpuLights.size() > MaxActiveGpuLights) {
+      std::partial_sort(gpuLights.begin(), gpuLights.begin() + MaxActiveGpuLights, gpuLights.end(),
+          [](PackedGpuLight const& a, PackedGpuLight const& b) { return a.priority > b.priority; });
+      if (simplifiedLighting) {
+        for (size_t i = MaxActiveGpuLights; i < gpuLights.size(); ++i)
+          spillLightToEmission(gpuLights[i].gridPos, gpuLights[i].color, 0.55f);
+      }
+      gpuLights.resize(MaxActiveGpuLights);
+    } else if (simplifiedLighting && gpuLights.size() > 1) {
+      std::sort(gpuLights.begin(), gpuLights.end(),
+          [](PackedGpuLight const& a, PackedGpuLight const& b) { return a.priority > b.priority; });
+    }
+
+    // Build 4x4-tile light cluster grid (top 16 lights per cluster: top 5 traced as sub-tile Hero lights in pt_trace,
+    // slots 5..15 traced cheaply at tile-grid res into ptDirectFill MRT and composited in 1 bilinear fetch!).
+    // Light-outer bbox iteration + L1-cached 1-byte optical grid + fast branchless math keeps CPU time < 0.4ms.
+    if (simplifiedLighting) {
+      constexpr unsigned ClusterTiles = 4;
+      constexpr int ClusterLights = 16;
+      unsigned clusterW = max<unsigned>(1, (gridW + ClusterTiles - 1) / ClusterTiles);
+      unsigned clusterH = max<unsigned>(1, (gridH + ClusterTiles - 1) / ClusterTiles);
+      size_t numClusters = (size_t)clusterW * (size_t)clusterH;
+      sd.lightGridSize = Vec2U(clusterW, clusterH);
+      Vec2U lgTexSize(clusterW * 4, clusterH);
+      if (sd.lightGrid.size() != lgTexSize)
+        sd.lightGrid.reset(lgTexSize, PixelFormat::RGBA_F);
+      float* lgData = (float*)sd.lightGrid.data();
+
+      size_t totalTiles = (size_t)gridW * (size_t)gridH;
+      List<uint8_t> compactOpt(totalTiles, 0);
+      for (size_t t = 0; t < totalTiles; ++t) {
+        size_t oidx = t * 4;
+        float optClass = opticalData[oidx + 3];
+        if (optClass > 0.01f) {
+          float minSigma = min(opticalData[oidx + 0], min(opticalData[oidx + 1], opticalData[oidx + 2]));
+          uint8_t q = (uint8_t)clamp<int>((int)(minSigma * 16.0f + 0.5f), 1, 127);
+          if (optClass >= 0.70f)
+            q |= 0x80u;
+          compactOpt[t] = q;
+        }
+      }
+
+      List<int> clusterRaw(numClusters * ClusterLights, -1);
+      List<float> clusterScore(numClusters * ClusterLights, -1.0f);
+      List<uint8_t> clusterCounts(numClusters, 0);
+      List<bool> usedInHomeCluster(gpuLights.size(), false);
+
+      auto fastExpNeg = [](float x) -> float {
+        float y = 1.0f + x * 0.125f;
+        float y2 = y * y;
+        float y4 = y2 * y2;
+        return 1.0f / (y4 * y4);
+      };
+
+      auto probeClusterTransmittance = [&](Vec2F const& fromPos, Vec2F const& toPos) -> float {
+        float dx = toPos[0] - fromPos[0];
+        float dy = toPos[1] - fromPos[1];
+        float lenSq = dx * dx + dy * dy;
+        if (lenSq < 0.5625f)
+          return 1.0f;
+        float len = sqrtf(lenSq);
+        int steps = min(10, max(1, (int)(len * 0.5f + 0.5f)));
+        float invSteps = 1.0f / (float)steps;
+        float stepX = dx * invSteps;
+        float stepY = dy * invSteps;
+        float px = fromPos[0] + stepX * 0.5f;
+        float py = fromPos[1] + stepY * 0.5f;
+        float stepScale = (len * invSteps) * (1.0f / 32.0f);
+        float optDepth = 0.0f;
+        for (int s = 0; s < steps; ++s) {
+          int ix = (int)floor(px);
+          int iy = (int)floor(py);
+          if ((unsigned)ix < gridW && (unsigned)iy < gridH) {
+            uint8_t packedOpt = compactOpt[(size_t)iy * gridW + (size_t)ix];
+            uint8_t q = packedOpt & 0x7Fu;
+            if (q != 0) {
+              float endScale = (s == 0 || s == steps - 1) ? 0.35f : 1.0f;
+              optDepth += (float)q * stepScale * endScale;
+              if (optDepth > 6.5f)
+                return 0.0f;
+            }
+          }
+          px += stepX;
+          py += stepY;
+        }
+        return fastExpNeg(optDepth);
+      };
+
+      for (size_t i = 0; i < gpuLights.size(); ++i) {
+        auto const& l = gpuLights[i];
+        float lMinX = l.gridPos[0] - l.areaHalf[0];
+        float lMaxX = l.gridPos[0] + l.areaHalf[0];
+        float lMinY = l.gridPos[1] - l.areaHalf[1];
+        float lMaxY = l.gridPos[1] + l.areaHalf[1];
+        float r = l.radius;
+        float rSq = r * r;
+        float invR = 1.0f / max(r, 0.001f);
+        float beamBoost = (l.pointBeam > 0.25f) ? 2.5f : 1.0f;
+        float particleScale = (l.flags > 2.5f) ? 0.65f : 1.0f;
+        float baseWeight = l.intensity * beamBoost * particleScale;
+
+        int minCx = max(0, (int)floor((lMinX - r) * 0.25f));
+        int maxCx = min((int)clusterW - 1, (int)floor((lMaxX + r) * 0.25f));
+        int minCy = max(0, (int)floor((lMinY - r) * 0.25f));
+        int maxCy = min((int)clusterH - 1, (int)floor((lMaxY + r) * 0.25f));
+
+        for (int cy = minCy; cy <= maxCy; ++cy) {
+          float boxMinY = (float)(cy * (int)ClusterTiles);
+          float boxMaxY = boxMinY + (float)ClusterTiles;
+          float dy = max(0.0f, max(boxMinY - lMaxY, lMinY - boxMaxY));
+          float dySq = dy * dy;
+          if (dySq >= rSq)
+            continue;
+
+          size_t rowOff = (size_t)cy * clusterW;
+          for (int cx = minCx; cx <= maxCx; ++cx) {
+            float boxMinX = (float)(cx * (int)ClusterTiles);
+            float boxMaxX = boxMinX + (float)ClusterTiles;
+            float dx = max(0.0f, max(boxMinX - lMaxX, lMinX - boxMaxX));
+            float distSq = dx * dx + dySq;
+            if (distSq >= rSq)
+              continue;
+
+            size_t cIdx = rowOff + (size_t)cx;
+            size_t rawBase = cIdx * ClusterLights;
+            uint8_t cnt = clusterCounts[cIdx];
+
+            float dist = sqrtf(distSq);
+            float normR = max(0.0f, 1.0f - dist * invR);
+            float falloff = (normR * (0.30f + 0.70f * sqrtf(normR))) / (1.0f + distSq * 0.003f);
+            float baseScore = baseWeight * falloff;
+
+            if (cnt == ClusterLights && baseScore <= clusterScore[rawBase + ClusterLights - 1])
+              continue;
+
+            Vec2F nearPt(
+                clamp(l.gridPos[0], boxMinX + 0.5f, boxMaxX - 0.5f),
+                clamp(l.gridPos[1], boxMinY + 0.5f, boxMaxY - 0.5f));
+            Vec2F targetPt(
+                clamp(nearPt[0], lMinX, lMaxX),
+                clamp(nearPt[1], lMinY, lMaxY));
+
+            float transW = probeClusterTransmittance(nearPt, targetPt);
+            if (transW < 0.35f) {
+              if (dx >= dy) {
+                transW = max(transW, probeClusterTransmittance(Vec2F(nearPt[0], boxMinY + 0.5f), targetPt));
+                if (transW < 0.35f)
+                  transW = max(transW, probeClusterTransmittance(Vec2F(nearPt[0], boxMaxY - 0.5f), targetPt));
+              } else {
+                transW = max(transW, probeClusterTransmittance(Vec2F(boxMinX + 0.5f, nearPt[1]), targetPt));
+                if (transW < 0.35f)
+                  transW = max(transW, probeClusterTransmittance(Vec2F(boxMaxX - 0.5f, nearPt[1]), targetPt));
+              }
+            }
+            if (transW < 0.0015f)
+              continue;
+
+            float score = baseScore * transW;
+            if (cnt < ClusterLights || score > clusterScore[rawBase + ClusterLights - 1]) {
+              int pos = (cnt < ClusterLights) ? (int)(clusterCounts[cIdx]++) : (ClusterLights - 1);
+              while (pos > 0 && score > clusterScore[rawBase + pos - 1]) {
+                clusterScore[rawBase + pos] = clusterScore[rawBase + pos - 1];
+                clusterRaw[rawBase + pos] = clusterRaw[rawBase + pos - 1];
+                --pos;
+              }
+              clusterScore[rawBase + pos] = score;
+              clusterRaw[rawBase + pos] = (int)i;
+            }
+          }
+        }
+      }
+
+      for (size_t i = 0; i < gpuLights.size(); ++i) {
+        auto const& l = gpuLights[i];
+        int hcx = clamp((int)floor(l.gridPos[0] * 0.25f), 0, (int)clusterW - 1);
+        int hcy = clamp((int)floor(l.gridPos[1] * 0.25f), 0, (int)clusterH - 1);
+        size_t hBase = ((size_t)hcy * clusterW + (size_t)hcx) * ClusterLights;
+        for (int k = 0; k < ClusterLights; ++k) {
+          int v = clusterRaw[hBase + k];
+          if (v < 0)
+            break;
+          if (v == (int)i) {
+            usedInHomeCluster[i] = true;
+            break;
+          }
+        }
+      }
+
+      auto isSolidTile = [&](int tx, int ty) -> bool {
+        if ((unsigned)tx >= gridW || (unsigned)ty >= gridH)
+          return true;
+        return (compactOpt[(size_t)ty * gridW + (size_t)tx] & 0x80u) != 0;
+      };
+
+      auto seamHasOpenAir = [&](int cx, int cy, int ncx, int ncy) -> bool {
+        if (ncx != cx && ncy == cy) {
+          int ax = (ncx > cx) ? (cx * (int)ClusterTiles + (int)ClusterTiles - 1) : (cx * (int)ClusterTiles);
+          int bx = (ncx > cx) ? (ax + 1) : (ax - 1);
+          int y0 = cy * (int)ClusterTiles;
+          for (int k = 0; k < (int)ClusterTiles; ++k) {
+            if (!isSolidTile(ax, y0 + k) && !isSolidTile(bx, y0 + k))
+              return true;
+          }
+          return false;
+        }
+        if (ncy != cy && ncx == cx) {
+          int ay = (ncy > cy) ? (cy * (int)ClusterTiles + (int)ClusterTiles - 1) : (cy * (int)ClusterTiles);
+          int by = (ncy > cy) ? (ay + 1) : (ay - 1);
+          int x0 = cx * (int)ClusterTiles;
+          for (int k = 0; k < (int)ClusterTiles; ++k) {
+            if (!isSolidTile(x0 + k, ay) && !isSolidTile(x0 + k, by))
+              return true;
+          }
+          return false;
+        }
+        int ax = (ncx > cx) ? (cx * (int)ClusterTiles + (int)ClusterTiles - 1) : (cx * (int)ClusterTiles);
+        int ay = (ncy > cy) ? (cy * (int)ClusterTiles + (int)ClusterTiles - 1) : (cy * (int)ClusterTiles);
+        int bx = (ncx > cx) ? (ax + 1) : (ax - 1);
+        int by = (ncy > cy) ? (ay + 1) : (ay - 1);
+        return !isSolidTile(ax, ay) && !isSolidTile(bx, by);
+      };
+
+      auto lightEvictedFromNeighbor = [&](int cx, int cy, int ncx, int ncy, int targetIdx) -> bool {
+        if ((unsigned)ncx >= clusterW || (unsigned)ncy >= clusterH)
+          return false;
+        size_t nIdx = (size_t)ncy * clusterW + (size_t)ncx;
+        if (clusterCounts[nIdx] < ClusterLights)
+          return false;
+
+        auto const& l = gpuLights[targetIdx];
+        float cMinX = (float)(cx * (int)ClusterTiles);
+        float cMaxX = cMinX + (float)ClusterTiles;
+        float cMinY = (float)(cy * (int)ClusterTiles);
+        float cMaxY = cMinY + (float)ClusterTiles;
+        if (l.gridPos[0] >= cMinX && l.gridPos[0] < cMaxX && l.gridPos[1] >= cMinY && l.gridPos[1] < cMaxY)
+          return false;
+
+        float nMinX = (float)(ncx * (int)ClusterTiles);
+        float nMaxX = nMinX + (float)ClusterTiles;
+        float nMinY = (float)(ncy * (int)ClusterTiles);
+        float nMaxY = nMinY + (float)ClusterTiles;
+        float dx = max(0.0f, max(nMinX - (l.gridPos[0] + l.areaHalf[0]), (l.gridPos[0] - l.areaHalf[0]) - nMaxX));
+        float dy = max(0.0f, max(nMinY - (l.gridPos[1] + l.areaHalf[1]), (l.gridPos[1] - l.areaHalf[1]) - nMaxY));
+        float effRad = l.radius * 0.94f;
+        if (dx * dx + dy * dy >= effRad * effRad)
+          return false;
+
+        size_t nBase = nIdx * ClusterLights;
+        for (int k = 0; k < ClusterLights; ++k) {
+          if (clusterRaw[nBase + k] == targetIdx)
+            return false;
+        }
+        return seamHasOpenAir(cx, cy, ncx, ncy);
+      };
+
+      for (unsigned cy = 0; cy < clusterH; ++cy) {
+        for (unsigned cx = 0; cx < clusterW; ++cx) {
+          size_t rawBase = ((size_t)cy * clusterW + (size_t)cx) * ClusterLights;
+          size_t outBase = ((size_t)cy * (clusterW * 4) + (size_t)(cx * 4)) * 4;
+          for (int k = 0; k < ClusterLights; ++k) {
+            int idx = clusterRaw[rawBase + k];
+            if (idx < 0) {
+              lgData[outBase + k] = -1.0f;
+              continue;
+            }
+            int miss = 0;
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy,     idx)) miss |= (1 << 0);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy,     idx)) miss |= (1 << 1);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx,     (int)cy - 1, idx)) miss |= (1 << 2);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx,     (int)cy + 1, idx)) miss |= (1 << 3);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy - 1, idx)) miss |= (1 << 4);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy - 1, idx)) miss |= (1 << 5);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy + 1, idx)) miss |= (1 << 6);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy + 1, idx)) miss |= (1 << 7);
+            lgData[outBase + k] = (float)(idx | (miss << 8));
+          }
+        }
+      }
+
+      for (size_t i = 0; i < gpuLights.size(); ++i) {
+        if (!usedInHomeCluster[i])
+          spillLightToEmission(gpuLights[i].gridPos, gpuLights[i].color, 0.55f);
+      }
+    } else {
+      sd.lightGridSize = Vec2U(1, 1);
+      if (sd.lightGrid.size() != Vec2U(4, 1))
+        sd.lightGrid.reset(Vec2U(4, 1), PixelFormat::RGBA_F);
+      float* lgData = (float*)sd.lightGrid.data();
+      for (int k = 0; k < 16; ++k)
+        lgData[k] = -1.0f;
+    }
+
+    sd.lightCount = (uint32_t)gpuLights.size();
+    unsigned lightTexH = max<unsigned>(1, (unsigned)gpuLights.size());
+    if (sd.lightData.size() != Vec2U(4, lightTexH))
+      sd.lightData.reset(Vec2U(4, lightTexH), PixelFormat::RGBA_F);
+    float* ldata = (float*)sd.lightData.data();
+    if (gpuLights.empty()) {
+      std::fill(ldata, ldata + 16, 0.0f);
+    } else {
+      for (size_t i = 0; i < gpuLights.size(); ++i) {
+        auto const& l = gpuLights[i];
+        float* row = ldata + i * 16;
+        row[0] = l.gridPos[0];     row[1] = l.gridPos[1];     row[2] = l.radius;        row[3] = l.flags;
+        row[4] = l.color[0];       row[5] = l.color[1];       row[6] = l.color[2];      row[7] = l.intensity;
+        row[8] = l.beamDir[0];     row[9] = l.beamDir[1];     row[10] = l.pointBeam;    row[11] = l.beamAmbience;
+        row[12] = l.emitterRadius; row[13] = 1.0f;            row[14] = l.areaHalf[0];  row[15] = l.areaHalf[1];
+      }
+    }
+
+    // World environment & sun/moon lighting parameters
+    sd.worldTime = (float)(m_currentStep * GlobalTimestep);
+    sd.timeOfDay = m_sky->timeOfDay();
+    sd.dayCycle = m_sky->dayCycle();
+    sd.dayLevel = m_sky->dayLevel();
+    sd.skyAlpha = m_sky->skyAlpha();
+    sd.inSpace = m_sky->inSpace() || m_sky->type() == SkyType::Atmosphereless;
+    sd.undergroundLevel = m_worldTemplate->undergroundLevel();
+    sd.environmentLight = m_sky->environmentLight().toRgbF();
+
+    float orbitAngle = m_sky->orbitAngle();
+    float sunX = cos(orbitAngle);
+    float sunSin = sin(orbitAngle);
+    Vec2F rawSunDir(sunX, 0.32f + 0.68f * fabs(sunSin));
+    sd.sunDirection = rawSunDir.normalized();
+
+    if (m_sky->inSpace() || m_sky->type() == SkyType::Atmosphereless) {
+      sd.sunColor = sd.environmentLight * 0.85f;
+    } else {
+      float dayFactor = clamp(sd.dayLevel, 0.0f, 1.0f);
+      float horizonWarmth = clamp(1.0f - fabs(sunSin) * 1.4f, 0.0f, 1.0f);
+      Vec3F dayTint(1.04f, 1.01f, 0.97f);
+      Vec3F sunsetTint(1.32f, 0.88f, 0.58f);
+      Vec3F nightTint(0.76f, 0.86f, 1.14f);
+      Vec3F baseTint = lerp(dayFactor, nightTint, dayTint);
+      float twilightWeight = horizonWarmth * clamp(dayFactor * 2.2f, 0.0f, 1.0f);
+      Vec3F finalTint = lerp(twilightWeight, baseTint, sunsetTint);
+      sd.sunColor = sd.environmentLight.piecewiseMultiply(finalTint);
+    }
+    sd.valid = true;
+  }
+
   Vec2U lightSize(lightRange.size());
   if (lightingWindowTooLarge)
     lightSize = Vec2U(MAX_WINDOW_SIZE_X, MAX_WINDOW_SIZE_Y);
 
-  {
-    ZoneScopedN("Waiting on lightmap");
-    if (!m_lightingTicked) {
-      // If this is the first lighting tick, reset the "old" light map.
-      MutexLocker olmLocker(m_oldLightMapMutex);
-      m_oldLightMap.reset(lightSize, PixelFormat::RGB24);
-      olmLocker.unlock();
-    } else {
-      // If this is *not* the first lighting tick, use the old light map until the new one is available, rather than a clean slate.
-      // This *should* stop the occasional flickering.
-      MutexLocker olmLocker(m_oldLightMapMutex);
-      renderData.lightMap = m_oldLightMap;
-      olmLocker.unlock();
+  if (fancyLighting) {
+    if (renderData.lightMap.empty()) {
+      renderData.lightMap.reset(Vec2U(1, 1), PixelFormat::RGB24);
+      renderData.lightMap.fill(Vec3B(255, 255, 255));
     }
-  }
-
-  renderData.tileLightMap.reset(lightSize, PixelFormat::RGBA32);
-  renderData.tileLightMap.fill(Vec4B::filled(0));
-
-  if (m_fullBright || lightingWindowTooLarge) {
-    renderData.lightMap.reset(lightSize, PixelFormat::RGB24);
-    renderData.lightMap.fill(Vec3B(255, 255, 255));
+    if (renderData.tileLightMap.empty()) {
+      renderData.tileLightMap.reset(Vec2U(1, 1), PixelFormat::RGBA32);
+      renderData.tileLightMap.fill(Vec4B::filled(0));
+    }
   } else {
-    ZoneScopedN("Lighting calculations");
-
-    m_lightingCalculator.begin(lightRange);
-
-    if (!m_asyncLighting)
-      lightingTileGather();
-
-    for (auto const& light : renderLightSources) {
-      Vec2F position = m_geometry.nearestTo(Vec2F(m_lightingCalculator.calculationRegion().min()), light.position);
-      if (light.pointLight)
-        m_lightingCalculator.addPointLight(position, Color::v3bToFloat(light.color), light.pointBeam, light.beamAngle, light.beamAmbience);
-      else
-        m_lightingCalculator.addSpreadLight(position, Color::v3bToFloat(light.color));
+    {
+      ZoneScopedN("Waiting on lightmap");
+      if (!m_lightingTicked) {
+        // If this is the first lighting tick, reset the "old" light map.
+        MutexLocker olmLocker(m_oldLightMapMutex);
+        m_oldLightMap.reset(lightSize, PixelFormat::RGB24);
+        olmLocker.unlock();
+      } else {
+        // If this is *not* the first lighting tick, use the old light map until the new one is available, rather than a clean slate.
+        // This *should* stop the occasional flickering.
+        MutexLocker olmLocker(m_oldLightMapMutex);
+        renderData.lightMap = m_oldLightMap;
+        olmLocker.unlock();
+      }
     }
 
-    for (auto const& lightPair : m_particles->lightSources()) {
-      Vec2F position = m_geometry.nearestTo(Vec2F(m_lightingCalculator.calculationRegion().min()), lightPair.first);
-      m_lightingCalculator.addSpreadLight(position, Color::v3bToFloat(lightPair.second));
-    }
+    renderData.tileLightMap.reset(lightSize, PixelFormat::RGBA32);
+    renderData.tileLightMap.fill(Vec4B::filled(0));
 
-    if (m_asyncLighting) {
-      m_renderData = &renderData;
-      m_lightingCond.signal();
+    if (m_fullBright || lightingWindowTooLarge) {
+      renderData.lightMap.reset(lightSize, PixelFormat::RGB24);
+      renderData.lightMap.fill(Vec3B(255, 255, 255));
     } else {
-      m_lightingCalculator.calculate(renderData.lightMap);
+      ZoneScopedN("Lighting calculations");
 
-      MutexLocker olmLocker(m_oldLightMapMutex);
-      m_oldLightMap = renderData.lightMap;
-      m_lightingTicked = true;
-      olmLocker.unlock();
+      m_lightingCalculator.begin(lightRange);
+
+      if (!m_asyncLighting)
+        lightingTileGather();
+
+      for (auto const& light : renderLightSources) {
+        Vec2F position = m_geometry.nearestTo(Vec2F(m_lightingCalculator.calculationRegion().min()), light.position);
+        if (light.pointLight)
+          m_lightingCalculator.addPointLight(position, Color::v3bToFloat(light.color), light.pointBeam, light.beamAngle, light.beamAmbience);
+        else
+          m_lightingCalculator.addSpreadLight(position, Color::v3bToFloat(light.color));
+      }
+
+      for (auto const& lightPair : particleLightSources) {
+        Vec2F position = m_geometry.nearestTo(Vec2F(m_lightingCalculator.calculationRegion().min()), lightPair.first);
+        m_lightingCalculator.addSpreadLight(position, Color::v3bToFloat(lightPair.second));
+      }
+
+      if (m_asyncLighting) {
+        m_renderData = &renderData;
+        m_lightingCond.signal();
+      } else {
+        m_lightingCalculator.calculate(renderData.lightMap);
+
+        MutexLocker olmLocker(m_oldLightMapMutex);
+        m_oldLightMap = renderData.lightMap;
+        m_lightingTicked = true;
+        olmLocker.unlock();
+      }
     }
   }
 
@@ -798,10 +1597,45 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       }
     }
 
-    if (previewTile.updateLight) {
+    if (previewTile.updateLight && !fancyLighting) {
       Vec2I lightArrayPos = m_geometry.diff(previewTile.position, renderData.lightMinPosition);
       if (lightArrayPos[0] >= 0 && lightArrayPos[0] < (int)renderData.tileLightMap.width() && lightArrayPos[1] >= 0 && lightArrayPos[1] < (int)renderData.tileLightMap.height())
         renderData.tileLightMap.set(Vec2U(lightArrayPos), previewTile.light);
+    }
+  }
+
+  // Populate GPU preview tile light highlights (Matter Manipulator mining area, Paint Tool, block placement)
+  {
+    auto& sd = renderData.shaderData;
+    sd.hasTilePreview = false;
+    if (sd.valid && !previewTiles.empty()) {
+      bool anyPreviewLight = false;
+      for (auto const& previewTile : previewTiles) {
+        if (previewTile.updateLight) {
+          anyPreviewLight = true;
+          break;
+        }
+      }
+      if (anyPreviewLight) {
+        if (sd.tilePreview.size() != sd.tileGridSize)
+          sd.tilePreview.reset(sd.tileGridSize, PixelFormat::RGBA32);
+        uint8_t* pdata = sd.tilePreview.data();
+        std::memset(pdata, 0, (size_t)sd.tileGridSize[0] * sd.tileGridSize[1] * 4);
+        for (auto const& previewTile : previewTiles) {
+          if (!previewTile.updateLight)
+            continue;
+          int gx = m_geometry.pdiff(previewTile.position[0], sd.tileGridOrigin[0]);
+          int gy = previewTile.position[1] - sd.tileGridOrigin[1];
+          if (gx >= 0 && gx < (int)sd.tileGridSize[0] && gy >= 0 && gy < (int)sd.tileGridSize[1]) {
+            size_t idx = ((size_t)gy * sd.tileGridSize[0] + (size_t)gx) * 4;
+            pdata[idx + 0] = previewTile.light[0];
+            pdata[idx + 1] = previewTile.light[1];
+            pdata[idx + 2] = previewTile.light[2];
+            pdata[idx + 3] = 255;
+            sd.hasTilePreview = true;
+          }
+        }
+      }
     }
   }
 

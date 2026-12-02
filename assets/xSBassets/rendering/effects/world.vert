@@ -1,4 +1,4 @@
-#version 110
+#version 140
 
 uniform vec2 textureSize0;
 uniform vec2 textureSize1;
@@ -9,33 +9,42 @@ uniform mat3 vertexTransform;
 uniform vec2 lightMapSize;
 uniform vec2 lightMapScale;
 uniform vec2 lightMapOffset;
+uniform vec2 worldScreenMin;
+uniform vec2 worldScreenSize;
 
-attribute vec2 vertexPosition;
-attribute vec2 vertexTextureCoordinate;
-attribute float vertexTextureIndex;
-attribute vec4 vertexColor;
-attribute float vertexParam1;
+in vec2 vertexPosition;
+in vec2 vertexTextureCoordinate;
+in float vertexTextureIndex;
+in vec4 vertexColor;
+in float vertexParam1;
 
-varying vec2 fragmentTextureCoordinate;
-varying float fragmentTextureIndex;
-varying vec4 fragmentColor;
-varying float fragmentLightMapMultiplier;
-varying vec2 fragmentLightMapCoordinate;
+out vec2 fragmentTextureCoordinate;
+flat out int fragmentTextureIndex;
+out vec4 fragmentColor;
+out float fragmentLightMapMultiplier;
+out vec2 fragmentLightMapCoordinate;
+out vec2 fragmentScreenUv;
+out vec2 fragmentWorldPosition;
 
 void main() {
   vec2 screenPosition = (vertexTransform * vec3(vertexPosition, 1.0)).xy;
   fragmentLightMapMultiplier = vertexParam1;
   fragmentLightMapCoordinate = (screenPosition / lightMapScale) - lightMapOffset * lightMapSize / screenSize;
-  if (vertexTextureIndex > 2.9) {
+
+  fragmentScreenUv = screenPosition / max(screenSize, vec2(1.0));
+  fragmentWorldPosition = worldScreenMin + fragmentScreenUv * worldScreenSize;
+
+  int texIdx = int(vertexTextureIndex + 0.5);
+  if (texIdx == 3)
     fragmentTextureCoordinate = vertexTextureCoordinate / textureSize3;
-  } else if (vertexTextureIndex > 1.9) {
+  else if (texIdx == 2)
     fragmentTextureCoordinate = vertexTextureCoordinate / textureSize2;
-  } else if (vertexTextureIndex > 0.9) {
+  else if (texIdx == 1)
     fragmentTextureCoordinate = vertexTextureCoordinate / textureSize1;
-  } else {
+  else
     fragmentTextureCoordinate = vertexTextureCoordinate / textureSize0;
-  }
-  fragmentTextureIndex = vertexTextureIndex;
+
+  fragmentTextureIndex = texIdx;
   fragmentColor = vertexColor;
   gl_Position = vec4(screenPosition / screenSize * 2.0 - 1.0, 0.0, 1.0);
 }

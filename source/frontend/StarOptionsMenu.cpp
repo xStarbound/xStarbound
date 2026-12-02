@@ -90,7 +90,7 @@ OptionsMenu::OptionsMenu(PaneManager* manager)
   m_modBindingsMenu = makeObject<BindingsMenu>(assets->json(config.getString("bindingsPanePath", xSbBindingsPath)));
 
   m_keybindingsMenu = makeObject<KeybindingsMenu>();
-  m_graphicsMenu = makeObject<GraphicsMenu>();
+  m_graphicsMenu = makeObject<GraphicsMenu>(m_paneManager);
 
   initConfig();
 }

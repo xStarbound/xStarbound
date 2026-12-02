@@ -11,7 +11,11 @@ enum class PixelFormat {
   RGB24,
   RGBA32,
   BGR24,
-  BGRA32
+  BGRA32,
+  RGB_F,
+  RGBA_F,
+  BGR_F,
+  BGRA_F
 };
 
 uint8_t bitsPerPixel(PixelFormat pf);
@@ -145,11 +149,17 @@ private:
 inline uint8_t bitsPerPixel(PixelFormat pf) {
   switch (pf) {
     case PixelFormat::RGB24:
-      return 24;
-    case PixelFormat::RGBA32:
-      return 32;
     case PixelFormat::BGR24:
       return 24;
+    case PixelFormat::RGBA32:
+    case PixelFormat::BGRA32:
+      return 32;
+    case PixelFormat::RGB_F:
+    case PixelFormat::BGR_F:
+      return 96;
+    case PixelFormat::RGBA_F:
+    case PixelFormat::BGRA_F:
+      return 128;
     default:
       return 32;
   }
@@ -158,11 +168,17 @@ inline uint8_t bitsPerPixel(PixelFormat pf) {
 inline uint8_t bytesPerPixel(PixelFormat pf) {
   switch (pf) {
     case PixelFormat::RGB24:
-      return 3;
-    case PixelFormat::RGBA32:
-      return 4;
     case PixelFormat::BGR24:
       return 3;
+    case PixelFormat::RGBA32:
+    case PixelFormat::BGRA32:
+      return 4;
+    case PixelFormat::RGB_F:
+    case PixelFormat::BGR_F:
+      return 12;
+    case PixelFormat::RGBA_F:
+    case PixelFormat::BGRA_F:
+      return 16;
     default:
       return 4;
   }
