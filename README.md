@@ -232,6 +232,7 @@ The following mods for xStarbound and/or OpenStarbound have special functionalit
 - [Scanner Shows Printability](https://steamcommunity.com/sharedfiles/filedetails/?id=3145469034) — fully supported by xStarbound as of xSB v2.3.7.
 - [scorchedcityfridge.png](https://steamcommunity.com/sharedfiles/filedetails/?id=3702246480) — requires xStarbound, oSBM or OpenStarbound. Ensure you have plenty of RAM when loading Starbound with this mod, especially on a large modpack.
 - [Searchable Colony Tags](https://steamcommunity.com/sharedfiles/filedetails/?id=3496192756) — requires xStarbound, oSBM or OpenStarbound.
+- [Show Me My Binds!](https://fixsteamcommunity.com/sharedfiles/filedetails/?id=3849449805) — requires xStarbound or a _nightly_ version of mainline OpenStarbound built on or after 22 September 2026 (or certain new forks thereof that have `assets.getConfiguration`).
 - [Shut up about raceeffects](https://steamcommunity.com/sharedfiles/filedetails/?id=3549581457) — requires xStarbound, oSBM or OpenStarbound. Recommended if you have [Frackin' Races](https://steamcommunity.com/sharedfiles/filedetails/?id=763259329) installed.
 - [Size of Life - Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=3218820111), [Size of Life - Vanilla Species](https://steamcommunity.com/sharedfiles/filedetails/?id=3218826863) and other mods based on the framework — xStarbound supports «nice» non-pixelated scaling as of v2.4.1.1.
 - [Solzucht Optional Compatibility Fixes](https://steamcommunity.com/sharedfiles/filedetails/?id=3814727424) — requires xStarbound, oSBM or OpenStarbound.
@@ -392,6 +393,7 @@ While the above mods may be compatible with xStarbound (with or without xSBCompa
 
 The following mods depend on a Starbound fork other than xStarbound or mainline OpenStarbound:
 
+- [Astral Tear - Spacetime Rift Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3849190712) — depends on [ReShadeStarbound](https://github.com/Rebta/ReShadeStarbound), an OpenStarbound-based fork created by this mod's author.
 - [Forgemaster's Inventory - Main Inventory](https://steamcommunity.com/sharedfiles/filedetails/?id=3813931790) — depends on a custom OpenStarbound patch/fork created by its author. xStarbound support for scripted inventory replacements based on the author's patch may be added if there is demand.
 - [Codex - Tooltips for Crafting Recipes](https://steamcommunity.com/sharedfiles/filedetails/?id=3845135358) — depends on a nightly build of an [OpenStarbound fork](https://github.com/Dessix/OpenStarbound/tree/tooltip-hook) created by its author; will not work on any other Starbound fork. The necessary extensions may be added to xStarbound if there is demand.
 
