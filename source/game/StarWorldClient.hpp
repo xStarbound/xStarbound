@@ -317,6 +317,16 @@ private:
   Maybe<Vec3F> m_globalLightingMultiplier;
   Array<Vec3F, 6> m_shaderParameters;
 
+  struct EntityLightStability {
+    uint64_t hash = 0;
+    uint8_t stableFrames = 0;
+  };
+  HashMap<EntityId, EntityLightStability> m_entityLightHistory;
+  RectI m_cachedShaderGridRect;
+  bool m_hasCachedShaderGrid = false;
+  uint64_t m_lastStaticLightHash = 0;
+  bool m_hasStaticLightHash = false;
+
   SkyPtr m_sky;
 
   CollisionGenerator m_collisionGenerator;
