@@ -289,8 +289,6 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - **OpenStarbound shader mods:** These are now supported on xStarbound as of v4.8. These mods include:
   - [Aberration Palette Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431152501).
   - [AR's Shader's Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3487232242).
-  - [Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151049).
-  - [Far Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3511613628) — depends on Bloom Shader.
   - [Psychedelic Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3573193020).
   - [NostalgiaLights](https://steamcommunity.com/sharedfiles/filedetails/?id=3845859384).
   - [Recolour Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151263).
@@ -388,10 +386,12 @@ The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due 
 - [Almandine Edits](https://steamcommunity.com/sharedfiles/filedetails/?id=3761333758) — though xStarbound v4.8+ supports this mod's shaders, like its now deprecated Event Horizon Primary Mod dependency, this mod may have some visual issues (i.e., blown-out lighting) due to xStarbound not supporting HDR. **This mod is deprecated; removing it is highly recommended.**
 - [AI Crew](https://steamcommunity.com/sharedfiles/filedetails/?id=3802136597) — uses OpenStarbound's version of `http`, not xStarbound's. If you really want compatibility, ask about an xSBCompat wrapper.
 - [Betabound CosmicExt Quests Fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3747815781) — its CosmicExt dependency (see below) is not compatible with xStarbound.
+- [Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151049) — doesn't work without OpenStarbound's HDR support.
 - [Camera Look+](https://steamcommunity.com/sharedfiles/filedetails/?id=3386502382) — depends on an obsolete DLL mod. Use [Camera Look++](https://steamcommunity.com/sharedfiles/filedetails/?id=3754903454) (see _Supported xStarbound, Asterbound, oSBM and OpenStarbound mods_ above) instead.
 - [CosmicExt](https://steamcommunity.com/sharedfiles/filedetails/?id=3632179576) — this OpenStarbound mod's compiled Lua 5.3 bytecode (yes, all the scripts are bytecode!) is not compatible with xStarbound's Pluto interpreter for security reasons, and will log errors.
 - [Crafting Overhaul](https://steamcommunity.com/sharedfiles/filedetails/?id=3659637859) — OpenStarbound mod with the same author as CosmicExt. Also has compiled bytecode.
 - [Crew Band](https://steamcommunity.com/sharedfiles/filedetails/?id=3791721686) — not compatible with xStarbound because it depends on Asterbound/OpenStarbound/oSBM's `songbook` callbacks _and_ retail-incompatible netcode (meaning an Asterbound or OpenStarbound server is _required_). Consider using xClient's retail-netcode-compatible multi-character support (optionally with xPlayer or This Squad of Mine) instead.
+- [Far Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3511613628) — depends on Bloom Shader (above) and has the same HDR issue.
 - [Futara's Dragon Pixel Full Bright Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=2422986190) — not compatible with xStarbound or any other major fork because retail shaders are no longer supported by the forks. That said, all major forks include this shader's main feature, fullbright for pixels with an alpha value of 254 (or `fe` in hexadecimal).
 - [Light Limiter](https://steamcommunity.com/sharedfiles/filedetails/?id=3470727854) — neither compatible with nor necessary on xStarbound.
 - [OpenStarbound Revert](https://steamcommunity.com/sharedfiles/filedetails/?id=3509533339) — not compatible with or necessary on xStarbound for obvious reasons.
