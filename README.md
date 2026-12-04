@@ -99,6 +99,17 @@ This is a fork of Starbound's source code; all credit for the original code goes
 - **Wayland support on Linux (@emanueljg).**
 - **Support for custom mod icons in the in-game mods dialogue (@novaenia).**
 
+> #### Why does xClient look vanilla?
+>
+> xStarbound avoids all non-retail visual/UI changes in its stock configuration, with a few sparing exceptions:
+>
+> - Visual fixes for clipping issues in warp cinematics.
+> - A few necessary changes to retail settings dialogues.
+> - Needed visual indicators for cosmetic stack counts and markers
+> - QoL additions to the server connection screen and character selection menus.
+>
+> Any other visual changes xStarbound makes or allows to Starbound are strictly optional toggles, either in asset config files or in `xclient.config`. On top of avoiding potentially unwanted default visual/UI changes, this approach lets xStarbound maintain compatibility with retail-compatible UI/UX mods (at the cost of breaking OpenUI compatibility).
+
 ### Other server features (xServer)
 
 - **Fully scriptable world metadata modification, including support for changing any existing world's in-game size (@fezzedone). Modders can now modify _all_ attributes of any existing world without resorting to external Python tools.** Additionally, xClient (the xStarbound client) users can safely explore very small worlds without crashing (aside from some harmless visual glitches).
@@ -108,12 +119,12 @@ This is a fork of Starbound's source code; all credit for the original code goes
 - **World file flattening and bloat fixes by @novaenia.**
 - **`/settileprotection` supports variadic arguments and ranges (@novaenia).**
 
-### Lighting and graphics features on xClient
+### Lighting, graphics and visual features on xClient
 
-- **An optional path-traced global illumination (GI) system on xClient v4.8+ (@Rebta), complete with scattering, god rays, etc. xClient still defaults to retail lighting and shading. Enable the new GI system in xClient's graphics settings dialogue.**
+- **An optional path-traced global illumination (GI) system on xClient v4.8+ (@Rebta; LLM-written code and docs), complete with scattering, god rays, etc. xClient still defaults to retail lighting and shading. Enable the new GI system in xClient's graphics settings dialogue.**
 - **Lighting is partially asynchronous (@novaenia), speeding it up.**
-- **Scriptable global shader and lighting parameters are supported (@fezzedone, extended by @Rebta).**
-- **Support for modular post-process shaders on xClient v4.8+ (@Bottinator22, @Rebta, a few bugfixes by @FezzedOne), as well as «mid-process» shaders and GLSL shader file `#includes` (@Rebta).** This includes compatibility with OpenStarbound shader mods! «Mid-process» shaders are currently xStarbound-only and may cause visual glitches on other forks.
+- **Scriptable global shader and lighting parameters are supported (@fezzedone, extended by @Rebta with LLM-written additions).**
+- **Support for modular post-process shaders on xClient v4.8+ (@Bottinator22, @Rebta, a few bugfixes by @FezzedOne), as well as «mid-process» shaders and GLSL shader file `#includes` (@Rebta).** This includes compatibility with OpenStarbound shader mods! «Mid-process» shaders are currently xStarbound-only and may cause visual glitches on other forks. The port was LLM-written by @Rebta; @fezzedone manually reviewed the code and fixed some issues.
 - **Multiple font support (switch fonts inline with `^font=name;`, `.ttf` assets are auto-detected).** Added by @novaenia, fixed by @fezzedone. Additionally, escape codes and custom fonts wrap and propagate across wrapped lines properly in the chat box (@fezzedone).
 
 ### Under-the-hood features and fixes
@@ -134,6 +145,7 @@ This is a fork of Starbound's source code; all credit for the original code goes
 - **Almost all Lua API additions from the original xSB (by @fezzedone), `input` bindings (by @novaenia), `world.entity` (by @Bottinator22), plus some extra `world`, `player`, `chat`, `interface` and `clipboard` bindings for compatibility with OpenStarbound mods (@fezzedone, @Novaenia, @JamesTheMaker).**
 - **Nix build & install support (emanueljg).** See [the Nix documentation](#nix) for more.
 - **Anything converted to a Perfectly Generic Item now has its parameters saved in the item and will be restored once any missing mods are reinstalled (@WasabiRaptor and @fezzedone).** Requires xServer (or xClient on the host) for server-side items (such as those in containers on worlds, even shipworlds!) and xClient for single-player and client-side items (those in the player's inventory).
+- **Lots of bugfixes and crash fixes** (@fezzedone, @novaenia, @Dessix, @LDAsuku, @emanueljg, @kblaschke, @Renkoto).
 
 ## Mod compatibility
 
@@ -572,6 +584,15 @@ Windows users can download a prebuilt Tracy profiler [here](https://github.com/w
 #### Tracy Pluto/Lua callbacks
 
 `tracy` callbacks are now available in all script contexts on Tracy-instrumented builds of xStarbound, allowing modders to instrument and profile their scripts. See section 3.12 of [Tracy's manual](tracy.pdf) for more information. (Don't forget to use an `if tracy` clause to check if you're on a Tracy-instrumented build first!)
+
+## Contributing
+
+**Pull requests and feature proposals are welcome!** Just be sure to follow a few rules:
+
+- **No politics in your code.** End of story. Attempts to smuggle politics into the codebase or anything related _will be rejected_, and likely with prejudice. Yes, «politics» includes identity-based activism. That said, political discussion is allowed on the Discord and Stoat guilds.
+- LLM-written code is at least up for consideration (not necessarily _accepted_) as long as you _declare your LLM / AI agent usage up front_ and _don't just hand over outright slop_. Try to avoid that «lazy AI user» code smell — that massively ups rejection chances — and if you must, use a good LLM.
+- All proposed Lua/Pluto API extensions must use the `SmugglePtr` tracking interface (see [`$xsb/source/core/StarLua.hpp`](source/core/StarLua.hpp)) or otherwise be «borrow-checked» at runtime or compile time. This includes any object references used by bindings, which must be owned or properly borrow-checked. Several operator and macro wrappers are available for your convenience. Any Lua API extensions or other Lua/Pluto-extending C/C++ code that aren't properly «borrow-checked» will be either modified or rejected.
+- Any proposed default changes to visuals or UI, including on-by-default shaders, rendering changes, visual tweaks, etc., that aren't strictly bugfixes, will be rejected automatically. _Don't do this._ Leave this kind of thing to other forks like OpenStarbound, Asterbound, etc. However, adding scaffolding for visual changes toggled by an asset mod (or optional config setting) is fine as long as the changes are _off by default_ without the mod or setting.
 
 ## Stoat and Discord groups
 
