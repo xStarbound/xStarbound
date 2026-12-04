@@ -53,7 +53,8 @@ public:
 
   void update(float dt);
   void render(WorldRenderData& renderData, function<void()> lightWaiter, Maybe<Vec3F> const& lightMultiplier = {},
-      Array<Vec3F, 6> const& shaderParameters = Array<Vec3F, 6>::filled(Vec3F::filled(0.0f)));
+      Array<Vec3F, 6> const& shaderParameters = Array<Vec3F, 6>::filled(Vec3F::filled(0.0f)),
+      function<void(RenderStage)> stageCallback = {});
   void adjustLighting(WorldRenderData& renderData, Maybe<Vec3F> const& lightMultiplier = {});
 
 private:
@@ -102,6 +103,12 @@ private:
 
   Vec2F m_previousCameraCenter;
   Vec2F m_parallaxWorldPosition;
+
+  Vec2F m_previousShaderCameraPos;
+  Vec2F m_prevWorldScreenSize;
+  Vec2I m_prevTileGridOrigin;
+  bool m_hasPreviousShaderFrame = false;
+  int m_shaderFrameIndex = 0;
 
   float m_preloadTextureChance;
 };

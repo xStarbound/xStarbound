@@ -68,6 +68,7 @@ Json const AdditionalDefaultConfiguration = Json::parseJson(R"JSON(
       "interfaceScale": 3.0,
       "speechBubbles" : true,
       "playerHeadRotation" : true,
+      "pathTracedLighting" : false,
 
       "title" : {
         "multiPlayerAddress" : "",
@@ -180,6 +181,8 @@ void ClientApplication::shutdown() {
     m_statistics.reset();
   }
 
+  LuaBindings::setShaderPipelineHooks({});
+
   m_universeClient.reset();
   m_statistics.reset();
 }
@@ -265,34 +268,19 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
 
 void ClientApplication::renderInit(RendererPtr renderer) {
   Application::renderInit(renderer);
-  auto assets = m_root->assets();
 
-  auto loadEffectConfig = [&](String const& name) {
-    String path = strf("/rendering/effects/{}.config", name);
-    if (assets->assetExists(path)) {
-      StringMap<String> shaders;
-      auto config = assets->json(path);
-      auto shaderConfig = config.getObject("effectShaders");
-      for (auto& entry : shaderConfig) {
-        if (entry.second.isType(Json::Type::String)) {
-          String shader = entry.second.toString();
-          if (!shader.hasChar('\n')) {
-            auto shaderBytes = assets->bytes(AssetPath::relativeTo(path, shader));
-            shader = std::string(shaderBytes->ptr(), shaderBytes->size());
-          }
-          shaders[entry.first] = shader;
-        }
-      }
+  LuaBindings::setShaderPipelineHooks(ShaderPipelineHooks{
+      [this]() { return Application::renderer(); },
+      [this]() { return framesSkipped(); },
+      [this](String const& group, bool enabled, Maybe<bool> save) { setPostProcessGroupEnabled(group, enabled, save); },
+      [this](String const& group) { return postProcessGroupEnabled(group); },
+      [this]() { return postProcessGroups(); },
+      [this](String const& layer, unsigned passes) { setPostProcessLayerPasses(layer, passes); },
+      [this]() { reloadShaders(); },
+  });
 
-      renderer->loadEffectConfig(name, config, shaders);
-    } else
-      Logger::warn("No rendering config found for renderer with id '{}'", renderer->rendererId());
-  };
-
-  renderer->loadConfig(assets->json("/rendering/opengl20.config"));
-
-  loadEffectConfig("world");
-  loadEffectConfig("interface");
+  renderReload();
+  m_root->registerReloadListener(m_reloadListener = make_shared<CallbackListener>([this]() { renderReload(); }));
 
   if (m_root->configuration()->get("limitTextureAtlasSize").optBool().value(false))
     renderer->setSizeLimitEnabled(true);
@@ -464,9 +452,11 @@ void ClientApplication::update() {
   m_guiContext->cleanup();
   m_edgeKeyEvents.clear();
   m_input->reset();
+  ++m_framesSkipped;
 }
 
 void ClientApplication::render() {
+  m_framesSkipped = 0;
   auto config = m_root->configuration();
   auto assets = m_root->assets();
   auto& renderer = Application::renderer();
@@ -498,9 +488,12 @@ void ClientApplication::render() {
 
       auto paintStart = Time::monotonicMicroseconds();
       auto asyncLightingCallback = [&]() { worldClient->waitForLighting(); };
-      m_worldPainter->render(m_renderData, asyncLightingCallback, worldClient->getLightMultiplier(), worldClient->getShaderParameters());
+      m_worldPainter->render(m_renderData, asyncLightingCallback, worldClient->getLightMultiplier(), worldClient->getShaderParameters(),
+          [&](RenderStage stage) { runRenderStage(stage); });
       LogMap::set("client_render_world_painter", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - paintStart));
       LogMap::set("client_render_world_total", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - totalStart));
+
+      runRenderStage(RenderStage::PostWorld);
     }
     renderer->switchEffectConfig("interface");
     auto start = Time::monotonicMicroseconds();
@@ -512,6 +505,275 @@ void ClientApplication::render() {
 
   if (!m_errorScreen->accepted())
     m_errorScreen->render(m_state == MainAppState::ModsWarning || m_state == MainAppState::Error);
+}
+
+static char const* const PostProcessGroupsRoot = "postProcessGroups";
+
+String ClientApplication::preprocessShaderSource(AssetsConstPtr const& assets, String const& sourcePath, String const& source, JsonObject const& defines, Set<String>& includedPaths) const {
+  String result;
+  bool definesInserted = defines.empty();
+  StringList lines = source.splitLines();
+
+  auto emitDefines = [&]() {
+    if (definesInserted)
+      return;
+    definesInserted = true;
+    for (auto const& kv : defines) {
+      if (kv.second.isType(Json::Type::Bool))
+        result += strf("#define {} {}\n", kv.first, kv.second.toBool() ? 1 : 0);
+      else if (kv.second.isType(Json::Type::Int))
+        result += strf("#define {} {}\n", kv.first, kv.second.toInt());
+      else if (kv.second.isType(Json::Type::Float))
+        result += strf("#define {} {}\n", kv.first, kv.second.toFloat());
+      else if (kv.second.isType(Json::Type::String))
+        result += strf("#define {} {}\n", kv.first, kv.second.toString());
+    }
+  };
+
+  for (auto const& line : lines) {
+    String trimmed = line.trim();
+    if (!definesInserted && trimmed.beginsWith("#version")) {
+      result += line + "\n";
+      emitDefines();
+      continue;
+    }
+    if (trimmed.beginsWith("#include")) {
+      size_t firstQuote = trimmed.find('"');
+      size_t lastQuote = trimmed.findLast('"');
+      if (firstQuote != NPos && lastQuote != NPos && lastQuote > firstQuote + 1) {
+        String relPath = trimmed.slice(firstQuote + 1, lastQuote);
+        String resolvedPath = AssetPath::relativeTo(sourcePath, relPath);
+        if (!includedPaths.contains(resolvedPath)) {
+          includedPaths.add(resolvedPath);
+          if (assets->assetExists(resolvedPath)) {
+            auto incBytes = assets->bytes(resolvedPath);
+            String incSource(incBytes->ptr(), incBytes->size());
+            result += strf("// --- begin include: {} ---\n", resolvedPath);
+            result += preprocessShaderSource(assets, resolvedPath, incSource, JsonObject(), includedPaths);
+            result += strf("// --- end include: {} ---\n", resolvedPath);
+          } else {
+            Logger::warn("Shader '{}' failed to #include missing asset '{}'", sourcePath, resolvedPath);
+          }
+        }
+        continue;
+      }
+    }
+    if (!definesInserted && !trimmed.empty() && !trimmed.beginsWith("//"))
+      emitDefines();
+    result += line + "\n";
+  }
+
+  return result;
+}
+
+void ClientApplication::runRenderStage(RenderStage stage) {
+  auto& renderer = Application::renderer();
+  auto config = m_root->configuration();
+
+  RenderQuad quad(
+      TexturePtr{},
+      RenderVertex{Vec2F(-1.0f, -1.0f), Vec2F(0.0f, 0.0f), Vec4B::filled(255), 0.0f},
+      RenderVertex{Vec2F(1.0f, -1.0f), Vec2F(1.0f, 0.0f), Vec4B::filled(255), 0.0f},
+      RenderVertex{Vec2F(1.0f, 1.0f), Vec2F(1.0f, 1.0f), Vec4B::filled(255), 0.0f},
+      RenderVertex{Vec2F(-1.0f, 1.0f), Vec2F(0.0f, 1.0f), Vec4B::filled(255), 0.0f});
+
+  bool ranAny = false;
+  for (auto& layer : m_postProcessLayers) {
+    if (layer.stage != stage)
+      continue;
+    if (layer.group) {
+      bool groupEnabled = layer.group->configKey
+                              ? config->get(*layer.group->configKey).optBool().value(layer.group->enabled)
+                              : layer.group->enabled;
+      if (!groupEnabled)
+        continue;
+    }
+    if (layer.configFlag && !config->get(*layer.configFlag).optBool().value(true))
+      continue;
+
+    for (unsigned i = 0; i < layer.passes; ++i) {
+      for (auto& effect : layer.effects) {
+        if (renderer->switchEffectConfig(effect)) {
+          renderer->render(quad);
+          renderer->flush();
+          ranAny = true;
+        }
+      }
+    }
+  }
+
+  if (ranAny && stage != RenderStage::PostWorld)
+    renderer->switchEffectConfig("world");
+}
+
+void ClientApplication::applySavedShaderParameters() {
+  auto renderer = Application::renderer();
+  if (!renderer)
+    return;
+  auto config = m_root->configuration();
+  auto savedGroups = config->get(PostProcessGroupsRoot);
+  if (!savedGroups.isType(Json::Type::Object))
+    return;
+
+  auto assetGroups = postProcessGroups();
+  if (!assetGroups.isType(Json::Type::Object))
+    return;
+
+  for (auto const& gp : assetGroups.iterateObject()) {
+    auto const& groupDef = gp.second;
+    auto saved = savedGroups.opt(gp.first);
+    if (!saved || !saved->isType(Json::Type::Object))
+      continue;
+
+    if (auto params = saved->opt("parameters"); params && params->isType(Json::Type::Object)) {
+      auto defParams = groupDef.optObject("parameters");
+      if (!defParams)
+        continue;
+      for (auto const& pp : *defParams) {
+        auto val = params->opt(pp.first);
+        if (!val || val->isNull())
+          continue;
+        if (pp.second.getBool("isPasses", false)) {
+          for (auto const& layerName : jsonToStringList(pp.second.getArray("layers", {})))
+            setPostProcessLayerPasses(layerName, (unsigned)val->toInt());
+        } else {
+          for (auto const& effectName : jsonToStringList(pp.second.getArray("effects", {}))) {
+            auto mtype = renderer->getEffectScriptableParameterType(effectName, pp.first);
+            if (!mtype)
+              continue;
+            size_t t = *mtype;
+            if (t == RenderEffectParameter::typeIndexOf<bool>()) {
+              bool b = val->isType(Json::Type::Bool) ? val->toBool() : (val->toFloat() != 0.0f);
+              renderer->setEffectScriptableParameter(effectName, pp.first, b);
+            } else if (t == RenderEffectParameter::typeIndexOf<int>()) {
+              int iv = val->isType(Json::Type::Bool) ? (val->toBool() ? 1 : 0) : (int)std::lround(val->toDouble());
+              renderer->setEffectScriptableParameter(effectName, pp.first, iv);
+            } else if (t == RenderEffectParameter::typeIndexOf<float>()) {
+              float fv = val->isType(Json::Type::Bool) ? (val->toBool() ? 1.0f : 0.0f) : val->toFloat();
+              renderer->setEffectScriptableParameter(effectName, pp.first, fv);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+void ClientApplication::renderReload() {
+  auto assets = m_root->assets();
+  auto renderer = Application::renderer();
+  if (!renderer)
+    return;
+
+  auto loadEffectConfig = [&](String const& name) {
+    String path = strf("/rendering/effects/{}.config", name);
+    if (assets->assetExists(path)) {
+      StringMap<String> shaders;
+      auto config = assets->json(path);
+      auto shaderConfig = config.getObject("effectShaders");
+      auto defines = config.getObject("defines", {});
+      for (auto& entry : shaderConfig) {
+        if (entry.second.isType(Json::Type::String)) {
+          String shader = entry.second.toString();
+          String shaderSourcePath = path;
+          if (!shader.hasChar('\n')) {
+            shaderSourcePath = AssetPath::relativeTo(path, shader);
+            auto shaderBytes = assets->bytes(shaderSourcePath);
+            shader = std::string(shaderBytes->ptr(), shaderBytes->size());
+          }
+          Set<String> includedPaths;
+          includedPaths.add(shaderSourcePath);
+          shaders[entry.first] = preprocessShaderSource(assets, shaderSourcePath, shader, defines, includedPaths);
+        }
+      }
+
+      renderer->loadEffectConfig(name, config, shaders);
+    } else
+      Logger::warn("No rendering config found for effect '{}' at '{}'", name, path);
+  };
+
+  renderer->loadConfig(assets->json("/rendering/opengl20.config"));
+
+  loadEffectConfig("world");
+
+  auto config = m_root->configuration();
+  if (!config->get(PostProcessGroupsRoot).isType(Json::Type::Object))
+    config->set(PostProcessGroupsRoot, JsonObject());
+  auto groupsConfig = config->get(PostProcessGroupsRoot);
+
+  m_postProcessGroups.clear();
+  auto clientConfig = assets->json("/client.config");
+  if (auto groupsJson = clientConfig.optObject("postProcessGroups")) {
+    for (auto const& pair : *groupsJson) {
+      auto name = pair.first;
+      auto groupConfig = groupsConfig.opt(name);
+      auto def = pair.second.getBool("enabledDefault", true);
+      auto configKey = pair.second.optString("configKey");
+      if (!groupConfig)
+        config->setPath(strf("{}.{}", PostProcessGroupsRoot, name), JsonObject());
+      bool enabled = configKey
+                         ? config->get(*configKey).optBool().value(def)
+                         : (groupConfig ? groupConfig.value().getBool("enabled", def) : def);
+      m_postProcessGroups.add(name, PostProcessGroup{enabled, configKey});
+    }
+  }
+
+  m_postProcessLayers.clear();
+  m_labelledPostProcessLayers.clear();
+  if (auto layersJson = clientConfig.optArray("postProcessLayers")) {
+    for (auto const& layer : *layersJson) {
+      auto effects = jsonToStringList(layer.getArray("effects"));
+      for (auto const& effect : effects)
+        loadEffectConfig(effect);
+      PostProcessGroup* group = nullptr;
+      if (auto gname = layer.optString("group"))
+        group = m_postProcessGroups.ptr(*gname);
+      if (auto label = layer.optString("name"))
+        m_labelledPostProcessLayers.add(*label, m_postProcessLayers.size());
+      RenderStage stage = RenderStageNames.getLeft(layer.getString("stage", "postWorld"));
+      Maybe<String> configFlag = layer.optString("configFlag");
+      m_postProcessLayers.append(PostProcessLayer{std::move(effects), (unsigned)layer.getUInt("passes", 1), group, stage, std::move(configFlag)});
+    }
+  }
+
+  loadEffectConfig("interface");
+  applySavedShaderParameters();
+}
+
+void ClientApplication::reloadShaders() {
+  renderReload();
+}
+
+void ClientApplication::setPostProcessLayerPasses(String const& layer, unsigned passes) {
+  if (auto idx = m_labelledPostProcessLayers.ptr(layer))
+    m_postProcessLayers.at(*idx).passes = passes;
+}
+
+void ClientApplication::setPostProcessGroupEnabled(String const& group, bool enabled, Maybe<bool> save) {
+  if (auto g = m_postProcessGroups.ptr(group)) {
+    g->enabled = enabled;
+    if (g->configKey)
+      m_root->configuration()->set(*g->configKey, enabled);
+    if (save && save.value())
+      m_root->configuration()->setPath(strf("{}.{}.enabled", PostProcessGroupsRoot, group), enabled);
+  }
+}
+
+bool ClientApplication::postProcessGroupEnabled(String const& group) const {
+  if (auto g = m_postProcessGroups.ptr(group)) {
+    if (g->configKey)
+      return m_root->configuration()->get(*g->configKey).optBool().value(g->enabled);
+    return g->enabled;
+  }
+  return false;
+}
+
+Json ClientApplication::postProcessGroups() const {
+  return m_root->assets()->json("/client.config").opt("postProcessGroups").value(JsonObject());
+}
+
+unsigned ClientApplication::framesSkipped() const {
+  return m_framesSkipped;
 }
 
 void ClientApplication::getAudioData(int16_t* sampleData, size_t frameCount) {

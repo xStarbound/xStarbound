@@ -31,6 +31,26 @@ enum class TextureFiltering {
 };
 extern EnumMap<TextureFiltering> const TextureFilteringNames;
 
+enum class RenderStage : uint8_t {
+  Lighting,
+  PreWorld,
+  PostParallax,
+  PostBackground,
+  PostLiquid,
+  PostForeground,
+  PostWorld
+};
+extern EnumMap<RenderStage> const RenderStageNames;
+
+enum class BlendMode : uint8_t {
+  Alpha,
+  Additive,
+  AdditiveRaw,
+  Multiply,
+  Replace
+};
+extern EnumMap<BlendMode> const BlendModeNames;
+
 // Medium is the maximum guaranteed texture group size
 // Where a Medium sized texture group is expected to fill a single page Large can be used,
 // but is not guaranteed to be supported by all systems.
@@ -142,7 +162,16 @@ public:
   // The effect config will specify named parameters and textures which can be
   // set here.
   virtual void setEffectParameter(String const& parameterName, RenderEffectParameter const& parameter) = 0;
+  virtual void setEffectScriptableParameter(String const& effectName, String const& parameterName, RenderEffectParameter const& parameter) = 0;
+  virtual Maybe<RenderEffectParameter> getEffectScriptableParameter(String const& effectName, String const& parameterName) = 0;
+  virtual Maybe<VariantTypeIndex> getEffectScriptableParameterType(String const& effectName, String const& parameterName) = 0;
+  virtual void setGlobalEffectParameter(String const& parameterName, RenderEffectParameter const& parameter) = 0;
+  virtual Maybe<RenderEffectParameter> getGlobalEffectParameter(String const& parameterName) const = 0;
   virtual void setEffectTexture(String const& textureName, Image const& image) = 0;
+  virtual void setTexture(String const& textureName, Image const& image) = 0;
+  virtual void setTileGridSize(Vec2U tileGridSize) = 0;
+  virtual Vec2U currentFrameBufferSize() const = 0;
+  virtual String currentEffectName() const = 0;
 
   virtual bool switchEffectConfig(String const& name) = 0;
 

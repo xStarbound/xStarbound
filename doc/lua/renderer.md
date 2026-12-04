@@ -1,6 +1,6 @@
 # `renderer`
 
-> **These callbacks are only available on xStarbound v3.6.**
+> **This API table is only available on xStarbound, Asterbound and OpenStarbound. Some bindings are xStarbound-only.**
 
 The `renderer` table contains bindings that pertain to the client's world renderer and is available in the following contexts:
 
@@ -89,4 +89,116 @@ jobject{
 
 Sets tile layer rendering directives. If a JSON object is passed, it is expected to be in a format similar to what `renderer.tileDirectives` returns, but any unspecified keys will leave that layer's directives unmodified. If the argument is unspecified, or `nil` or `null` is passed, all tile layer rendering directives are removed.
 
-**Note:** To apply directives to _entities_ (including objects and plants), used `world.setEntityDirectives` (see `world.md`). To change the appearance of the background behind tiles, consider hiding all rendering layers below the background tiles with `renderer.setEnabledLayers` and adding local animator drawables to the `"BackgroundOverlay"` layer.
+**Note:** To apply directives to _entities_ (including objects and plants), use `world.setEntityDirectives` (see `world.md`). To change the appearance of the background behind tiles, consider hiding all rendering layers below the background tiles with `renderer.setEnabledLayers` and adding local animator drawables to the `"BackgroundOverlay"` layer.
+
+---
+
+## xStarbound / Asterbound / OpenStarbound bindings
+
+The following bindings are available only on xStarbound, Asterbound and OpenStarbound. Some bindings are xStarbound-only.
+
+#### `void` renderer.setPostProcessGroupEnabled(`String` group, `bool` enabled, [`bool` save])
+
+Enables or disables a post process shader group. If save is true, this change is saved to configuration as well.
+
+---
+
+#### `bool` renderer.postProcessGroupEnabled(`String` group)
+
+Returns true if the specified post process group is enabled.
+
+---
+
+#### `Json` renderer.postProcessGroups()
+
+Returns every post process group. Identical to grabbing them from client.config with root.assetJson.
+
+---
+
+#### `Json` renderer.setEffectParameter(`String` effectName, `String` parameterName, `Json` value)
+
+Sets the specified scriptable parameter for the specified shader effect to the provided value.
+This is accessed from the shader as a uniform and must be defined in the effect's configuration.
+
+A valid effect parameter may be of any one of the following types, as configured in the `$assets/client.config`:
+
+- A boolean value (`bool`).
+- A single 32-bit integer (`int` or `int32_t`).
+- A single 32-bit floating-point value (`float`).
+- An array of two 32-bit floating-point values (`Vec2F`).
+- An array of three 32-bit floating-point values (`Vec3F`).
+- An array of four 32-bit floating-point values (`Vec4F`).
+
+Any value of a mismatched type is simply ignored.
+
+---
+
+#### `Json` renderer.getEffectParameter(`String` effectName, `String` parameterName)
+
+Returns the specified scriptable parameter for the specified shader effect. Arrays are returned as JSON arrays.
+
+---
+
+#### `Json` renderer.setTexture(`String` effectName, `Variant<Image, String>` value)
+
+Sets the specified renderer texture to contain the specified image.
+
+---
+
+#### `Json` renderer.setPostProcessLayerPasses(`String` layerName, `unsigned` passes)
+
+Sets the number of passes for the specified post-process layer. This requires the layer be named.
+
+---
+
+#### `Json` renderer.setGlobalParameter(`String` parameterName, `Json` value)
+
+> **This binding is only available on xStarbound v4.8+.**
+
+Sets the specified scriptable global shader parameter to the provided value.
+This is accessed from the shader as a uniform and must be defined in the effect's configuration.
+
+A valid effect parameter may be of any one of the following types, as configured in the `$assets/client.config`:
+
+- A boolean value (`bool`).
+- A single 32-bit integer (`int` or `int32_t`).
+- A single 32-bit floating-point value (`float`).
+- An array of two 32-bit floating-point values (`Vec2F`).
+- An array of three 32-bit floating-point values (`Vec3F`).
+- An array of four 32-bit floating-point values (`Vec4F`).
+
+Any value of a mismatched type is simply ignored.
+
+---
+
+#### `Json` renderer.getGlobalParameter(`String` parameterName)
+
+> **This binding is only available on xStarbound v4.8+.**
+
+Returns the specified scriptable global shader parameter. Arrays are returned as JSON arrays.
+
+---
+
+#### `void` renderer.reloadShaders()
+
+> **This binding is only available on xStarbound v4.8+.**
+
+Immediately reloads all shaders from assets without reloading anything else. Does not necessarily re-read changed shader configs or source files from the assets.
+
+If you want to reload shaders from the chat box (say, while debugging them) and re-read them from the assets, use `/reload` or `/hotreload`.
+
+---
+
+#### `String` renderer.currentEffect()
+
+> **This binding is only available on xStarbound v4.8+.**
+
+Returns the current shader effect that is being used for rendering as this callback is invoked. Different effects are used at differing stages of the rendering process, and Starbound's interface is (by default) rendered with a different effect from what is used for rendering the world. For xShade's own built-in shaders.
+
+---
+
+#### `Vec2U` render.screenSize()
+
+> **This binding is only available on xStarbound v4.8+.**
+
+Returns the current screen size used by the renderer in raw screen pixels.

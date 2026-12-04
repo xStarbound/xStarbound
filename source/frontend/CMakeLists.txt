@@ -75,6 +75,8 @@ add_library(star_frontend STATIC
         StarRadioMessagePopup.hpp
         StarScriptPane.cpp
         StarScriptPane.hpp
+        StarShadersMenu.cpp
+        StarShadersMenu.hpp
         StarSimpleTooltip.cpp
         StarSimpleTooltip.hpp
         StarSongbookInterface.cpp

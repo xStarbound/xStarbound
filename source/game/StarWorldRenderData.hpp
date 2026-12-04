@@ -18,6 +18,34 @@ struct EntityDrawables {
   Map<EntityRenderLayer, List<Drawable>> layers;
 };
 
+struct WorldShaderData {
+  Vec2I tileGridOrigin;
+  Vec2U tileGridSize;
+  Image tileOptical = Image(PixelFormat::RGBA_F);
+  Image tileAlbedo = Image(PixelFormat::RGBA32);
+  Image tileBackground = Image(PixelFormat::RGBA32);
+  Image tileEmission = Image(PixelFormat::RGBA_F);
+  Image tileShape = Image(PixelFormat::RGBA32);
+  Image tilePreview = Image(PixelFormat::RGBA32);
+  bool hasTilePreview = false;
+  Image lightData = Image(PixelFormat::RGBA_F);
+  uint32_t lightCount = 0;
+  Image lightGrid = Image(PixelFormat::RGBA_F);
+  Vec2U lightGridSize = Vec2U(1, 1);
+
+  float worldTime = 0.0f;
+  float timeOfDay = 0.0f;
+  float dayCycle = 1.0f;
+  float dayLevel = 1.0f;
+  float skyAlpha = 1.0f;
+  bool inSpace = false;
+  float undergroundLevel = 0.0f;
+  Vec3F environmentLight;
+  Vec2F sunDirection = Vec2F(0.0f, 1.0f);
+  Vec3F sunColor;
+  bool valid = false;
+};
+
 struct WorldRenderData {
   void clear();
 
@@ -28,6 +56,7 @@ struct WorldRenderData {
   Vec2I lightMinPosition;
   Image lightMap;
   Image tileLightMap;
+  WorldShaderData shaderData;
 
   List<EntityDrawables> entityDrawables;
   List<Particle> const* particles;

@@ -1,2 +1,2 @@
 require "/scripts/xsb/util/modules.lua"
-modules("/scripts/xsb/universeclient/", {"voicemanager"})
+modules("/scripts/xsb/universeclient/", {"voicemanager", "loadconfig"})

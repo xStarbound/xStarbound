@@ -67,6 +67,7 @@ void BaseScriptPane::displayed() {
     }));
     m_script.addCallbacks("voice", LuaBindings::makeVoiceCallbacks());
     m_script.addCallbacks("input", LuaBindings::makeInputCallbacks());
+    m_script.addCallbacks("renderer", LuaBindings::makeRenderingCallbacks(m_mainInterface ? m_mainInterface->worldPainter().get() : nullptr));
     // FezzedOne: The clipboard callbacks don't actually use the main interface, so it's fine to put a null pointer there.
     m_script.addCallbacks("clipboard", LuaBindings::makeClipboardCallbacks(nullptr));
     if (m_mainInterface) {

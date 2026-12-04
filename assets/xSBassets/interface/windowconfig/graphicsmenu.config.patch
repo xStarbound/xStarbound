@@ -45,6 +45,40 @@
       "hoverImageChecked" : "/interface/optionsmenu/checkboxcheckhover.png",
       "checkable" : true,
       "checked" : true
+    },
+    "pathTracedLightingLabel" : {
+      "type" : "label",
+      "position" : [25, 40],
+      "hAnchor" : "left",
+      "value" : "PATH-TRACED LIGHT"
+    },
+    "pathTracedLightingCheckbox" : {
+      "type" : "button",
+      "pressedOffset" : [0, 0],
+      "position" : [104, 40],
+      "base" : "/interface/optionsmenu/checkboxnocheck.png",
+      "hover" : "/interface/optionsmenu/checkboxnocheckhover.png",
+      "baseImageChecked" : "/interface/optionsmenu/checkboxcheck.png",
+      "hoverImageChecked" : "/interface/optionsmenu/checkboxcheckhover.png",
+      "checkable" : true,
+      "checked" : true
+    },
+    "cancel" : {
+      "position" : [21, 26],
+      "base" : "/interface/optionsmenu/tricontrolsbutton.png",
+      "hover" : "/interface/optionsmenu/tricontrolsbuttonhover.png"
+    },
+    "showShaders" : {
+      "type" : "button",
+      "position" : [87, 26],
+      "caption" : "Shaders",
+      "base" : "/interface/optionsmenu/tricontrolsbutton.png",
+      "hover" : "/interface/optionsmenu/tricontrolsbuttonhover.png"
+    },
+    "accept" : {
+      "position" : [153, 26],
+      "base" : "/interface/optionsmenu/tricontrolsbutton.png",
+      "hover" : "/interface/optionsmenu/tricontrolsbuttonhover.png"
     }
   },
   "zoomList": [

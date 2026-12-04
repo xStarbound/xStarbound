@@ -1,4 +1,6 @@
 #include "StarInterfaceLuaBindings.hpp"
+#include "StarAssets.hpp"
+#include "StarImageLuaBindings.hpp"
 #include "StarChat.hpp"
 #include "StarChatTypes.hpp"
 #include "StarGuiContext.hpp"
@@ -294,22 +296,182 @@ LuaCallbacks LuaBindings::makeCameraCallbacks(WorldCamera* camera) {
   return callbacks;
 }
 
+static ShaderPipelineHooks s_shaderPipelineHooks;
+
+void LuaBindings::setShaderPipelineHooks(ShaderPipelineHooks hooks) {
+  s_shaderPipelineHooks = std::move(hooks);
+}
+
+static Maybe<RenderEffectParameter> luaValueToRenderEffectParameter(LuaEngine& engine, LuaValue const& value, Maybe<size_t> expectedType = {}) {
+  if (auto b = value.ptr<LuaBoolean>()) {
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<int>())
+      return RenderEffectParameter((int)(*b ? 1 : 0));
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<float>())
+      return RenderEffectParameter(*b ? 1.0f : 0.0f);
+    return RenderEffectParameter((bool)*b);
+  }
+  if (auto i = value.ptr<LuaInt>()) {
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<bool>())
+      return RenderEffectParameter(*i != 0);
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<float>())
+      return RenderEffectParameter((float)*i);
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<int>())
+      return RenderEffectParameter((int)*i);
+    return RenderEffectParameter((float)*i);
+  }
+  if (auto f = value.ptr<LuaFloat>()) {
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<bool>())
+      return RenderEffectParameter(*f != 0.0);
+    if (expectedType && *expectedType == RenderEffectParameter::typeIndexOf<int>())
+      return RenderEffectParameter((int)round(*f));
+    return RenderEffectParameter((float)*f);
+  }
+  if (auto table = value.ptr<LuaTable>()) {
+    size_t len = table->length();
+    if (len >= 4) {
+      if (auto v4 = engine.luaMaybeTo<Vec4F>(value))
+        return RenderEffectParameter(*v4);
+    }
+    if (len == 3) {
+      if (auto v3 = engine.luaMaybeTo<Vec3F>(value))
+        return RenderEffectParameter(*v3);
+    }
+    if (len == 2) {
+      if (auto v2 = engine.luaMaybeTo<Vec2F>(value))
+        return RenderEffectParameter(*v2);
+    }
+  }
+  return {};
+}
+
+static LuaValue renderEffectParameterToLuaValue(LuaEngine& engine, Maybe<RenderEffectParameter> const& param) {
+  if (!param)
+    return LuaNil;
+  if (auto v = param->ptr<bool>())
+    return LuaBoolean(*v);
+  if (auto v = param->ptr<int>())
+    return LuaInt(*v);
+  if (auto v = param->ptr<float>())
+    return LuaFloat(*v);
+  if (auto v = param->ptr<Vec2F>())
+    return engine.luaFrom<Vec2F>(*v);
+  if (auto v = param->ptr<Vec3F>())
+    return engine.luaFrom<Vec3F>(*v);
+  if (auto v = param->ptr<Vec4F>())
+    return engine.luaFrom<Vec4F>(*v);
+  return LuaNil;
+}
+
 LuaCallbacks LuaBindings::makeRenderingCallbacks(WorldPainter* worldPainter) {
   // FezzedOne: Neither do these.
   LuaCallbacks callbacks;
 
-  callbacks.registerCallbackWithSignature<void, Json>("setEnabledLayers",
-      bind(&WorldPainter::setEnabledRenderLayers, worldPainter, _1));
-  callbacks.registerCallbackWithSignature<JsonObject>("enabledLayers",
-      bind(&WorldPainter::enabledRenderLayers, worldPainter));
-  callbacks.registerCallbackWithSignature<void, bool>("overrideFullbright",
-      bind(&WorldPainter::fullbrightOverride, worldPainter, _1));
-  callbacks.registerCallbackWithSignature<bool>("fullbrightOverridden",
-      bind(&WorldPainter::isFullbright, worldPainter));
-  callbacks.registerCallbackWithSignature<void, Json>("setTileDirectives",
-      bind(&WorldPainter::setTileRenderDirectives, worldPainter, _1));
-  callbacks.registerCallbackWithSignature<JsonObject>("tileDirectives",
-      bind(&WorldPainter::tileRenderDirectives, worldPainter));
+  if (worldPainter) {
+    callbacks.registerCallbackWithSignature<void, Json>("setEnabledLayers",
+        bind(&WorldPainter::setEnabledRenderLayers, worldPainter, _1));
+    callbacks.registerCallbackWithSignature<JsonObject>("enabledLayers",
+        bind(&WorldPainter::enabledRenderLayers, worldPainter));
+    callbacks.registerCallbackWithSignature<void, bool>("overrideFullbright",
+        bind(&WorldPainter::fullbrightOverride, worldPainter, _1));
+    callbacks.registerCallbackWithSignature<bool>("fullbrightOverridden",
+        bind(&WorldPainter::isFullbright, worldPainter));
+    callbacks.registerCallbackWithSignature<void, Json>("setTileDirectives",
+        bind(&WorldPainter::setTileRenderDirectives, worldPainter, _1));
+    callbacks.registerCallbackWithSignature<JsonObject>("tileDirectives",
+        bind(&WorldPainter::tileRenderDirectives, worldPainter));
+  }
+
+  callbacks.registerCallback("framesSkipped", []() -> unsigned {
+    return s_shaderPipelineHooks.framesSkipped ? s_shaderPipelineHooks.framesSkipped() : 0u;
+  });
+
+  callbacks.registerCallback("setPostProcessGroupEnabled", [](String const& group, bool enabled, Maybe<bool> save) {
+    if (s_shaderPipelineHooks.setPostProcessGroupEnabled)
+      s_shaderPipelineHooks.setPostProcessGroupEnabled(group, enabled, save);
+  });
+
+  callbacks.registerCallback("postProcessGroupEnabled", [](String const& group) -> bool {
+    return s_shaderPipelineHooks.postProcessGroupEnabled ? s_shaderPipelineHooks.postProcessGroupEnabled(group) : false;
+  });
+
+  callbacks.registerCallback("postProcessGroups", []() -> Json {
+    return s_shaderPipelineHooks.postProcessGroups ? s_shaderPipelineHooks.postProcessGroups() : JsonObject();
+  });
+
+  callbacks.registerCallback("setPostProcessLayerPasses", [](String const& layer, unsigned passes) {
+    if (s_shaderPipelineHooks.setPostProcessLayerPasses)
+      s_shaderPipelineHooks.setPostProcessLayerPasses(layer, passes);
+  });
+
+  callbacks.registerCallback("setEffectParameter", [](LuaEngine& engine, String const& effectName, String const& effectParameter, LuaValue const& value) {
+    if (!s_shaderPipelineHooks.renderer)
+      return;
+    auto renderer = s_shaderPipelineHooks.renderer();
+    if (!renderer)
+      return;
+    auto mtype = renderer->getEffectScriptableParameterType(effectName, effectParameter);
+    if (!mtype)
+      return;
+    if (auto converted = luaValueToRenderEffectParameter(engine, value, mtype))
+      renderer->setEffectScriptableParameter(effectName, effectParameter, *converted);
+  });
+
+  callbacks.registerCallback("getEffectParameter", [](LuaEngine& engine, String const& effectName, String const& effectParameter) -> LuaValue {
+    if (!s_shaderPipelineHooks.renderer)
+      return LuaNil;
+    auto renderer = s_shaderPipelineHooks.renderer();
+    return renderer ? renderEffectParameterToLuaValue(engine, renderer->getEffectScriptableParameter(effectName, effectParameter)) : LuaNil;
+  });
+
+  callbacks.registerCallback("setTexture", [](String const& textureName, Variant<Image, String> const& value) {
+    if (!s_shaderPipelineHooks.renderer)
+      return;
+    auto renderer = s_shaderPipelineHooks.renderer();
+    if (!renderer)
+      return;
+    Image image;
+    if (value.is<String>())
+      image = *Root::singleton().assets()->image(value.get<String>());
+    else
+      image = value.get<Image>();
+    renderer->setTexture(textureName, image);
+  });
+
+  callbacks.registerCallback("setGlobalParameter", [](LuaEngine& engine, String const& parameterName, LuaValue const& value) {
+    if (!s_shaderPipelineHooks.renderer)
+      return;
+    auto renderer = s_shaderPipelineHooks.renderer();
+    if (!renderer)
+      return;
+    if (auto converted = luaValueToRenderEffectParameter(engine, value))
+      renderer->setGlobalEffectParameter(parameterName, *converted);
+  });
+
+  callbacks.registerCallback("getGlobalParameter", [](LuaEngine& engine, String const& parameterName) -> LuaValue {
+    if (!s_shaderPipelineHooks.renderer)
+      return LuaNil;
+    auto renderer = s_shaderPipelineHooks.renderer();
+    return renderer ? renderEffectParameterToLuaValue(engine, renderer->getGlobalEffectParameter(parameterName)) : LuaNil;
+  });
+
+  callbacks.registerCallback("reloadShaders", []() {
+    if (s_shaderPipelineHooks.reloadShaders)
+      s_shaderPipelineHooks.reloadShaders();
+  });
+
+  callbacks.registerCallback("currentEffect", []() -> String {
+    if (!s_shaderPipelineHooks.renderer)
+      return String();
+    auto renderer = s_shaderPipelineHooks.renderer();
+    return renderer ? renderer->currentEffectName() : String();
+  });
+
+  callbacks.registerCallback("screenSize", []() -> Vec2U {
+    if (!s_shaderPipelineHooks.renderer)
+      return Vec2U();
+    auto renderer = s_shaderPipelineHooks.renderer();
+    return renderer ? renderer->screenSize() : Vec2U();
+  });
 
   return callbacks;
 }

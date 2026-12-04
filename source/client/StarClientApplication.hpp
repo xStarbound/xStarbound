@@ -35,7 +35,32 @@ protected:
 
   virtual void getAudioData(int16_t* stream, size_t len) override;
 
+public:
+  void renderReload();
+  void reloadShaders();
+  void setPostProcessLayerPasses(String const& layer, unsigned passes);
+  void setPostProcessGroupEnabled(String const& group, bool enabled, Maybe<bool> save = {});
+  bool postProcessGroupEnabled(String const& group) const;
+  Json postProcessGroups() const;
+  unsigned framesSkipped() const;
+
 private:
+  struct PostProcessGroup {
+    bool enabled;
+    Maybe<String> configKey;
+  };
+
+  struct PostProcessLayer {
+    StringList effects;
+    unsigned passes;
+    PostProcessGroup* group;
+    RenderStage stage = RenderStage::PostWorld;
+    Maybe<String> configFlag;
+  };
+
+  String preprocessShaderSource(AssetsConstPtr const& assets, String const& sourcePath, String const& source, JsonObject const& defines, Set<String>& includedPaths) const;
+  void runRenderStage(RenderStage stage);
+  void applySavedShaderParameters();
   enum class MainAppState {
     Quit,
     Startup,
@@ -120,6 +145,12 @@ private:
   Maybe<HostAddressWithPort> m_currentRemoteJoin;
 
   bool m_skipWorkshop = false;
+  unsigned m_framesSkipped = 0;
+
+  ListenerPtr m_reloadListener;
+  StringMap<PostProcessGroup> m_postProcessGroups;
+  List<PostProcessLayer> m_postProcessLayers;
+  StringMap<size_t> m_labelledPostProcessLayers;
 };
 
 }

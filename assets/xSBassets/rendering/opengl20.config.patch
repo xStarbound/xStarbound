@@ -1,5 +1,89 @@
 {
   "frameBuffers" : {
-    "world" : {}
+    "world" : {
+      "format" : "RGBA16F",
+      "double" : true,
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "ptDirect" : {
+      "sizeMode" : "tileGrid",
+      "format" : "RGBA16F",
+      "attachments" : [
+        { "format" : "RGBA16F" },
+        { "format" : "RGBA16F" }
+      ],
+      "double" : true,
+      "clear" : false,
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "ptTrace" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 3,
+      "format" : "RGBA16F",
+      "clear" : false,
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "ptTemporal" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 3,
+      "format" : "RGBA16F",
+      "double" : true,
+      "clear" : false,
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "ptDenoise" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 3,
+      "format" : "RGBA16F",
+      "clear" : false,
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "ptShafts" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 3,
+      "format" : "RGBA16F",
+      "clear" : false,
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    }
+  },
+  "textures" : {
+    "worldTileOptical" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "worldTileAlbedo" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "worldTileBackground" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "worldTileEmission" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "worldTileShape" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "worldTilePreview" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "worldLights" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "worldLightGrid" : {
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    }
   }
 }
