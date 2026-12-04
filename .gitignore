@@ -3,6 +3,7 @@ result
 assets/*.pak
 assets/devel/
 assets/user/
+assets/xSBassets/_metadata
 attic/chucklefish/
 build-mingw/
 build-qt/
