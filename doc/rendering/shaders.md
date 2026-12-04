@@ -1,8 +1,6 @@
-# World-Space Shader Engine
+# Modular shaders on xStarbound
 
-xStarbound's rebuilt shader engine extends the renderer beyond screen-space post-processing with **first-class world-space shading**, **multi-stage render hooks**, **GPU world tile & light buffers**, **custom framebuffer formats/sizing/MRT**, **GLSL `#include` preprocessing**, and a **default Path-Traced Spectral GI lighting pipeline**.
-
-All existing screen-space post-process shader mods remain 100% backwards-compatible.
+xStarbound's rebuilt shader engine adds compatibility with existing OpenStarbound post-process shader mods and extends the renderer beyond screen-space post-processing with **world-space shading**, **multi-stage render hooks**, **GPU world tile & light buffers**, **custom framebuffer formats/sizing/MRT**, **GLSL `#include` preprocessing**, and a **built-in path-traced global illumination pipeline** by Rebta. This documentation currently covers only the xStarbound-specific additions; see `$xSBassets/client.config.patch` for sample shader configs. Any parameters not explained below are OpenStarbound-style parameters.
 
 ---
 
@@ -10,15 +8,15 @@ All existing screen-space post-process shader mods remain 100% backwards-compati
 
 Every entry in `/client.config:postProcessLayers` can declare an optional `"stage"` field (default: `"postWorld"`):
 
-| Stage | Execution Point | Typical Use Cases |
-|---|---|---|
-| `"lighting"` | After world tile/light GPU buffers upload, before world geometry renders | Custom path-traced GI, shadow maps, volumetric light fields |
-| `"preWorld"` | After sky, stars, horizon, and orbiters; before parallax & tiles | Sky atmosphere, sunsets, custom celestial/cloud shaders |
-| `"postParallax"` | After distant parallax layers; before background props & background tiles | Distant parallax depth-of-field blur, aerial perspective haze |
-| `"postBackground"` | After background tiles; before midground, entities, and liquids | Cave depth haze, background wall atmospheric fog |
-| `"postLiquid"` | After liquids; before foreground tiles | Water reflections, ripples, underwater caustics, refraction |
-| `"postForeground"` | After foreground tiles, entities, and front particles; before nametags/bars | Volumetric god-rays, world-space distortion, weather collisions |
-| `"postWorld"` | After all world rendering; before UI (default) | HDR bloom, tone-mapping, CRT, color grading, screen effects |
+| Stage              | Execution Point                                                             | Typical Use Cases                                                |
+| ------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `"lighting"`       | After world tile/light GPU buffers upload, before world geometry renders    | Custom path-traced GI, shadow maps, volumetric light fields      |
+| `"preWorld"`       | After sky, stars, horizon, and orbiters; before parallax & tiles            | Sky atmosphere, sunsets, custom celestial/cloud shaders          |
+| `"postParallax"`   | After distant parallax layers; before background props & background tiles   | Distant parallax depth-of-field blur, aerial perspective haze    |
+| `"postBackground"` | After background tiles; before midground, entities, and liquids             | Cave depth haze, background wall atmospheric fog                 |
+| `"postLiquid"`     | After liquids; before foreground tiles                                      | Water reflections, ripples, underwater caustics, refraction      |
+| `"postForeground"` | After foreground tiles, entities, and front particles; before nametags/bars | Volumetric god-rays, world-space distortion, weather collisions  |
+| `"postWorld"`      | After all world rendering; before UI (default)                              | fake HDR bloom, tone-mapping, CRT, color grading, screen effects |
 
 In-world stages automatically restore the `"world"` shader and `"world"` framebuffer after executing. For mod compatibility with OpenStarbound shaders, framebuffer references to `"main"` automatically alias to `"world"`.
 
@@ -75,10 +73,12 @@ uniform int tileRenderLayer;        // 0 = non-tile/entities, 1 = background til
 ```
 
 Fullscreen effects using `basic.vert` also automatically receive:
+
 ```glsl
 in vec2 fragmentUv;            // Normalized [0, 1] viewport UV
 in vec2 fragmentWorldPosition; // Continuous world position in tile coordinates
 ```
+
 And `world.vert` passes both `fragmentScreenUv` and `fragmentWorldPosition` into `world.frag`.
 
 ---
@@ -125,20 +125,25 @@ Declared in `/rendering/opengl20.config` and updated every frame:
 ## 4. GLSL `#include`, `#define`, Blend Modes, and Framebuffer Options
 
 ### `#include` and `defines`
+
 Any shader loaded by `loadEffectConfig` supports recursive `#include "/path/to/file.glsl"` (or relative paths) and an optional `"defines"` object in the effect `.config`:
+
 ```glsl
 #version 140
 #include "/rendering/lib/worldspace.glsl"
 ```
+
 ```json
 {
-  "blendMode" : "replace",
-  "defines" : { "MY_MODE" : 2, "USE_CAUSTICS" : true }
+  "blendMode": "replace",
+  "defines": { "MY_MODE": 2, "USE_CAUSTICS": true }
 }
 ```
+
 Supported `"blendMode"` values: `"alpha"` (default), `"additive"`, `"additiveRaw"`, `"multiply"`, `"replace"`.
 
 ### Framebuffer Options (`/rendering/opengl20.config`)
+
 ```json
 "myWorldBuffer" : {
   "sizeMode" : "tileGrid",        // "screen" (default), "fixed", or "tileGrid"
@@ -154,6 +159,7 @@ Supported `"blendMode"` values: `"alpha"` (default), `"additive"`, `"additiveRaw
   ]
 }
 ```
+
 When an effect samples an MSAA framebuffer (like `"world"`) via `frameBufferTextures`, the renderer automatically resolves MSAA to a `sampler2D` texture.
 
 ---
@@ -161,6 +167,7 @@ When an effect samples an MSAA framebuffer (like `"world"`) via `frameBufferText
 ## 5. Custom Optical Material Properties for Mods
 
 Mods can customize how light penetrates, tints, and bounces off any block or liquid by:
+
 1. Patching `/rendering/optical_materials.config` (`classes`, `materials`, `liquids`), **or**
 2. Embedding `"opticalProperties"` directly inside any `.material` or `.liquid` asset:
 
@@ -177,12 +184,12 @@ Mods can customize how light penetrates, tints, and bounces off any block or liq
 
 ---
 
-## 6. Built-in Path-Traced Spectral GI Pipeline
+## 6. Built-in Path-Traced Spectral Global Illumination Pipeline
 
 Controlled by `"pathTracedLighting"` (default `true`, synced with **Graphics → PATH-TRACED LIGHT** and **Shaders → Path-Traced GI**), falling back cleanly to xStarbound's classic lighting (preserving `tileLightMap` and custom `param1..param6` color adjustments in both modes) when disabled:
+
 1. **`lighting` stage**: `pt_direct` (tile-grid infinite-bounce GI cache) → `pt_trace` (1/3-res Beer-Lambert spectral path tracer with window diffusion & sloped geometry) → `pt_temporal` (world-space reprojection & YCoCg variance clamp) → `pt_denoise` (edge-preserving cross-bilateral filter).
-2. **`preWorld` stage**: `sky_atmo` (Rayleigh/Mie sunset & sunrise scattering, daytime HDR sky glow, and Moon halo locked onto Starbound's real orbiters).
+2. **`preWorld` stage**: `sky_atmo` (Rayleigh/Mie sunset & sunrise scattering, daytime fake HDR sky glow, and Moon halo locked onto Starbound's real orbiters).
 3. **`postParallax` stage**: `bg_depth` (depth-of-field blur strictly on distant parallax & sky layers, keeping background props & wall tiles pixel-crisp).
 4. **`world` shader**: Bicubic `ptLightMap` sampling + per-pixel normal-map relief & material-aware specular highlights.
-5. **`postWorld` stage**: `pt_shafts` (1/3-res hybrid world-space window/cave/Snell-refracted underwater shafts + sky-gated solar crepuscular god rays) → `pt_post` (gentle peripheral edge blur, dual-ring HDR bloom, full-res masked light-shaft compositing, and soft filmic tone-mapping).
-
+5. **`postWorld` stage**: `pt_shafts` (1/3-res hybrid world-space window/cave/Snell-refracted underwater shafts + sky-gated solar crepuscular god rays) → `pt_post` (gentle peripheral edge blur, dual-ring fake HDR bloom, full-res masked light-shaft compositing, and soft filmic tone-mapping).

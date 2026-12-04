@@ -52,7 +52,7 @@
     "fancyLighting" : {
       "friendlyName" : "Path-Traced GI",
       "bannerName" : "Path-Traced Spectral GI",
-      "enabledDefault" : true,
+      "enabledDefault" : false,
       "configKey" : "pathTracedLighting",
       "parameters" : {
         "ptRayCount" : {

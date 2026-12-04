@@ -1,9 +1,9 @@
-// OpenStarbound World-Space Shader Library
+// Rebta's World-Space Shader Library
 // Include in any fragment or vertex shader via:
 //   #include "/rendering/lib/worldspace.glsl"
 
-#ifndef OSB_WORLDSPACE_GLSL
-#define OSB_WORLDSPACE_GLSL
+#ifndef REBTA_WORLDSPACE_GLSL
+#define REBTA_WORLDSPACE_GLSL
 
 const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
@@ -594,4 +594,4 @@ vec3 evaluateSkyContribution(
   return (localSky + sunHit) * aboveGround;
 }
 
-#endif// OSB_WORLDSPACE_GLSL
+#endif// REBTA_WORLDSPACE_GLSL

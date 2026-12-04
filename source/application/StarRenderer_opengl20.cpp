@@ -1,6 +1,6 @@
 #include "StarRenderer_opengl20.hpp"
-#include "StarJsonExtra.hpp"
 #include "StarCasting.hpp"
+#include "StarJsonExtra.hpp"
 #include "StarLogging.hpp"
 
 namespace Star {
@@ -122,25 +122,55 @@ void OpenGl20Renderer::parseGlTextureFormat(Maybe<String> const& explicitFormat,
   if (explicitFormat) {
     String f = explicitFormat->toUpper();
     if (f == "RGBA32F") {
-      internalFormat = GL_RGBA32F; format = GL_RGBA; type = GL_FLOAT; return;
+      internalFormat = GL_RGBA32F;
+      format = GL_RGBA;
+      type = GL_FLOAT;
+      return;
     } else if (f == "RGB32F") {
-      internalFormat = GL_RGB32F; format = GL_RGB; type = GL_FLOAT; return;
+      internalFormat = GL_RGB32F;
+      format = GL_RGB;
+      type = GL_FLOAT;
+      return;
     } else if (f == "RG32F") {
-      internalFormat = GL_RG32F; format = GL_RG; type = GL_FLOAT; return;
+      internalFormat = GL_RG32F;
+      format = GL_RG;
+      type = GL_FLOAT;
+      return;
     } else if (f == "R32F") {
-      internalFormat = GL_R32F; format = GL_RED; type = GL_FLOAT; return;
+      internalFormat = GL_R32F;
+      format = GL_RED;
+      type = GL_FLOAT;
+      return;
     } else if (f == "RGBA16F") {
-      internalFormat = GL_RGBA16F; format = GL_RGBA; type = GL_FLOAT; return;
+      internalFormat = GL_RGBA16F;
+      format = GL_RGBA;
+      type = GL_FLOAT;
+      return;
     } else if (f == "RGB16F") {
-      internalFormat = GL_RGB16F; format = GL_RGB; type = GL_FLOAT; return;
+      internalFormat = GL_RGB16F;
+      format = GL_RGB;
+      type = GL_FLOAT;
+      return;
     } else if (f == "RG16F") {
-      internalFormat = GL_RG16F; format = GL_RG; type = GL_FLOAT; return;
+      internalFormat = GL_RG16F;
+      format = GL_RG;
+      type = GL_FLOAT;
+      return;
     } else if (f == "R16F") {
-      internalFormat = GL_R16F; format = GL_RED; type = GL_FLOAT; return;
+      internalFormat = GL_R16F;
+      format = GL_RED;
+      type = GL_FLOAT;
+      return;
     } else if (f == "RGBA8") {
-      internalFormat = GL_RGBA8; format = GL_RGBA; type = GL_UNSIGNED_BYTE; return;
+      internalFormat = GL_RGBA8;
+      format = GL_RGBA;
+      type = GL_UNSIGNED_BYTE;
+      return;
     } else if (f == "RGB8") {
-      internalFormat = GL_RGB8; format = GL_RGB; type = GL_UNSIGNED_BYTE; return;
+      internalFormat = GL_RGB8;
+      format = GL_RGB;
+      type = GL_UNSIGNED_BYTE;
+      return;
     }
   }
   format = alpha ? GL_RGBA : GL_RGB;
@@ -619,10 +649,12 @@ void OpenGl20Renderer::loadEffectConfig(String const& name, Json const& effectCo
 
   if (auto outFrameBufferId = effect.config.optString("frameBuffer")) {
     String resolvedOut = (*outFrameBufferId == "main" && !m_frameBuffers.contains("main") && m_frameBuffers.contains("world"))
-        ? String("world") : *outFrameBufferId;
+                             ? String("world")
+                             : *outFrameBufferId;
     if (auto blitFrameBufferId = effect.config.optString("blitFrameBuffer")) {
       String resolvedBlit = (*blitFrameBufferId == "main" && !m_frameBuffers.contains("main") && m_frameBuffers.contains("world"))
-          ? String("world") : *blitFrameBufferId;
+                                ? String("world")
+                                : *blitFrameBufferId;
       if (resolvedOut == resolvedBlit)
         effect.doubleBuffered = true;
     }
@@ -630,7 +662,8 @@ void OpenGl20Renderer::loadEffectConfig(String const& name, Json const& effectCo
       for (auto const& fbt : *fbts) {
         if (auto inFrameBufferId = fbt.optString("framebuffer")) {
           String resolvedIn = (*inFrameBufferId == "main" && !m_frameBuffers.contains("main") && m_frameBuffers.contains("world"))
-              ? String("world") : *inFrameBufferId;
+                                  ? String("world")
+                                  : *inFrameBufferId;
           if (resolvedOut == resolvedIn) {
             effect.doubleBuffered = true;
             break;
@@ -803,7 +836,8 @@ bool OpenGl20Renderer::switchEffectConfig(String const& name) {
   String resolvedOutFb;
   if (outFrameBufferId) {
     resolvedOutFb = (*outFrameBufferId == "main" && !m_frameBuffers.contains("main") && m_frameBuffers.contains("world"))
-        ? String("world") : *outFrameBufferId;
+                        ? String("world")
+                        : *outFrameBufferId;
     switchGlFrameBuffer(getGlFrameBuffer(resolvedOutFb), effect.doubleBuffered);
   } else {
     m_currentFrameBuffer.reset();
@@ -821,7 +855,8 @@ bool OpenGl20Renderer::switchEffectConfig(String const& name) {
     for (auto const& fbt : *fbts) {
       if (auto frameBufferId = fbt.optString("framebuffer")) {
         String resolvedInFb = (*frameBufferId == "main" && !m_frameBuffers.contains("main") && m_frameBuffers.contains("world"))
-            ? String("world") : *frameBufferId;
+                                  ? String("world")
+                                  : *frameBufferId;
         auto texName = fbt.getString("texture");
         if (auto ptr = effect.textures.ptr(texName)) {
           bool useAlt = effect.doubleBuffered && !resolvedOutFb.empty() && (resolvedInFb == resolvedOutFb);
@@ -974,15 +1009,15 @@ void OpenGl20Renderer::finishFrame() {
   m_immediateRenderBuffer->set(empty);
 
   filter(m_liveTextureGroups, [](auto const& p) {
-        unsigned const CompressionsPerFrame = 1;
+    unsigned const CompressionsPerFrame = 1;
 
-        if (!p.unique() || p->textureAtlasSet.totalTextures() > 0) {
-          p->textureAtlasSet.compressionPass(CompressionsPerFrame);
-          return true;
-        }
+    if (!p.unique() || p->textureAtlasSet.totalTextures() > 0) {
+      p->textureAtlasSet.compressionPass(CompressionsPerFrame);
+      return true;
+    }
 
-        return false;
-      });
+    return false;
+  });
 
   // Blit if another shader hasn't
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -992,7 +1027,7 @@ void OpenGl20Renderer::finishFrame() {
 }
 
 OpenGl20Renderer::GlTextureAtlasSet::GlTextureAtlasSet(unsigned atlasNumCells)
-  : TextureAtlasSet(16, atlasNumCells) {}
+    : TextureAtlasSet(16, atlasNumCells) {}
 
 GLuint OpenGl20Renderer::GlTextureAtlasSet::createAtlasTexture(Vec2U const& size, PixelFormat pixelFormat) {
   GLuint glTextureId;
@@ -1043,7 +1078,7 @@ void OpenGl20Renderer::GlTextureAtlasSet::copyAtlasPixels(
 }
 
 OpenGl20Renderer::GlTextureGroup::GlTextureGroup(unsigned atlasNumCells)
-  : textureAtlasSet(atlasNumCells) {}
+    : textureAtlasSet(atlasNumCells) {}
 
 OpenGl20Renderer::GlTextureGroup::~GlTextureGroup() {
   textureAtlasSet.reset();
@@ -1216,13 +1251,12 @@ void OpenGl20Renderer::GlRenderBuffer::set(List<RenderPrimitive>& primitives) {
   };
 
   auto appendBufferVertex = [&](RenderVertex const& v, float textureIndex, Vec2F textureCoordinateOffset) {
-    GlRenderVertex glv {
-      v.screenCoordinate,
-      v.textureCoordinate + textureCoordinateOffset,
-      textureIndex,
-      v.color,
-      v.param1
-    };
+    GlRenderVertex glv{
+        v.screenCoordinate,
+        v.textureCoordinate + textureCoordinateOffset,
+        textureIndex,
+        v.color,
+        v.param1};
     accumulationBuffer.append((char const*)&glv, sizeof(GlRenderVertex));
     ++currentVertexCount;
   };
@@ -1394,19 +1428,21 @@ void OpenGl20Renderer::renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F 
     if (m_vertexTransformUniform != -1)
       glUniformMatrix3fv(m_vertexTransformUniform, 1, GL_TRUE, transformation.ptr());
 
-    if (m_currentEffect->includeVBTextures) {
-      for (size_t i = 0; i < vb.textures.size(); ++i) {
-        if (m_textureSizeUniforms[i] != -1)
-          glUniform2f(m_textureSizeUniforms[i], vb.textures[i].size[0], vb.textures[i].size[1]);
-        glActiveTexture(GL_TEXTURE0 + i);
-        glBindTexture(GL_TEXTURE_2D, vb.textures[i].texture);
+    if (m_currentEffect) {
+      if (m_currentEffect->includeVBTextures) {
+        for (size_t i = 0; i < vb.textures.size(); ++i) {
+          if (m_textureSizeUniforms[i] != -1)
+            glUniform2f(m_textureSizeUniforms[i], vb.textures[i].size[0], vb.textures[i].size[1]);
+          glActiveTexture(GL_TEXTURE0 + i);
+          glBindTexture(GL_TEXTURE_2D, vb.textures[i].texture);
+        }
       }
-    }
 
-    for (auto const& p : m_currentEffect->textures) {
-      if (p.second.textureValue) {
-        glActiveTexture(GL_TEXTURE0 + p.second.textureUnit);
-        glBindTexture(GL_TEXTURE_2D, p.second.textureValue->textureId);
+      for (auto const& p : m_currentEffect->textures) {
+        if (p.second.textureValue) {
+          glActiveTexture(GL_TEXTURE0 + p.second.textureUnit);
+          glBindTexture(GL_TEXTURE_2D, p.second.textureValue->textureId);
+        }
       }
     }
 
@@ -1501,10 +1537,9 @@ void OpenGl20Renderer::blitGlFrameBuffer(RefPtr<GlFrameBuffer> const& frameBuffe
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dstId);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, frameBuffer->readId(useAlt));
   glBlitFramebuffer(
-    0, 0, srcSize[0], srcSize[1],
-    0, 0, dstSize[0], dstSize[1],
-    GL_COLOR_BUFFER_BIT, GL_NEAREST
-  );
+      0, 0, srcSize[0], srcSize[1],
+      0, 0, dstSize[0], dstSize[1],
+      GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
   if (dstId == 0)
     frameBuffer->blitted = true;
@@ -1542,4 +1577,4 @@ GLint OpenGl20Renderer::Effect::getUniform(String const& name) {
 }
 
 
-}
+} // namespace Star

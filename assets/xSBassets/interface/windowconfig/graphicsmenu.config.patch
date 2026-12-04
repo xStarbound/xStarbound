@@ -64,19 +64,19 @@
       "checked" : true
     },
     "cancel" : {
-      "position" : [21, 20],
+      "position" : [21, 26],
       "base" : "/interface/optionsmenu/tricontrolsbutton.png",
       "hover" : "/interface/optionsmenu/tricontrolsbuttonhover.png"
     },
     "showShaders" : {
       "type" : "button",
-      "position" : [87, 20],
+      "position" : [87, 26],
       "caption" : "Shaders",
       "base" : "/interface/optionsmenu/tricontrolsbutton.png",
       "hover" : "/interface/optionsmenu/tricontrolsbuttonhover.png"
     },
     "accept" : {
-      "position" : [153, 20],
+      "position" : [153, 26],
       "base" : "/interface/optionsmenu/tricontrolsbutton.png",
       "hover" : "/interface/optionsmenu/tricontrolsbuttonhover.png"
     }
