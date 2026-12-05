@@ -1686,17 +1686,17 @@ The following `world` bindings are available only in client-side scripts.
 
 #### `RectI` world.inWorld()
 
-> **This binding is available only on xStarbound, OpenStarbound and oSBM.**
+> **This binding is available only on xStarbound, Asterbound and OpenStarbound.**
 
 Returns whether the client is in a loaded world.
 
-> **Note:** On xStarbound, this binding returns `false` instead of throwing a Lua dereference error if invoked beyond the lease of this and any other `world` bindings «smuggled» from the same client world instance. _On OpenStarbound and oSBM, this binding may return `true` when other world bindings smuggled from the same instance are unsafe to use without crashes!_
+> **Note:** On xStarbound, this binding returns `false` instead of throwing a Lua dereference error if invoked beyond the lease of this and any other `world` bindings «smuggled» from the same client world instance. On Asterbound, a typical dereference error is thrown if this binding is overleased. _On OpenStarbound, this binding may return `true` when other world bindings smuggled from the same instance are unsafe to use without crashes!_ It's thus **not** recommended to use this binding to check the validity of other `world` bindings in scripts intended to run on OpenStarbound.
 
 ---
 
 #### `void` world.resendEntity(`EntityId` entityId)
 
-> **Available only on xStarbound v4.7+, OpenStarbound and oSBM.**
+> **Available only on xStarbound v4.7+, Asterbound and OpenStarbound.**
 
 Re-networks the specified entity mastered by this client «from scratch», which can be useful if the entity was de-rendered by the server due to an error or its visual state is somehow screwed up. If the specified entity ID does not refer to an existing entity or refers to an entity not mastered by this client, this binding does nothing.
 

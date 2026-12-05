@@ -98,7 +98,6 @@ size_t ObjectConfig::findValidOrientation(World const* world, Vec2I const& posit
       return i;
   }
 
-  // FezzedOne: Additional fallback to ensure objects have *some* spaces.
   return NPos;
 }
 
@@ -191,12 +190,18 @@ List<ObjectOrientationPtr> ObjectDatabase::parseOrientations(String const& path,
 
     if (orientationSettings.contains("spaceScan")) {
       auto spaceScanSpaces = Set<Vec2I>::from(orientation->spaces);
+      StringMap<String> imageKeys;
+      imageKeys.set("color", orientationSettings.get("color", "default").toString().takeUtf8());
+      for (auto p : orientationSettings.get("defaultImageKeys", JsonObject()).toObject())
+        imageKeys.set(p.first, p.second.toString());
+
       for (auto const& layer : orientation->imageLayers) {
-        spaceScanSpaces.addAll(root.imageMetadataDatabase()->imageSpaces(
-            AssetPath::join(layer.imagePart().image).replaceTags(StringMap<String>(), true, "default"),
-            imagePosition,
-            orientationSettings.getDouble("spaceScan"),
-            orientation->flipImages));
+        if (layer.isImage())
+          spaceScanSpaces.addAll(root.imageMetadataDatabase()->imageSpaces(
+              AssetPath::join(layer.imagePart().image).replaceTags(imageKeys, true, "default"),
+              imagePosition + (layer.position + layer.imagePart().transformation.transformVec2(Vec2F())) * TilePixels,
+              orientationSettings.getDouble("spaceScan"),
+              orientation->flipImages));
       }
 
       orientation->spaces = spaceScanSpaces.values();
@@ -604,6 +609,8 @@ List<Drawable> ObjectDatabase::cursorHintDrawables(World const* world, String co
     drawables = {Drawable::makeImage(AssetPath::relativeTo(config->path, *placementImage),
         1.0 / TilePixels, false, Vec2F(position) + jsonToVec2F(parameters.get("placementImagePosition", jsonFromVec2F(Vec2F(0.0f, 0.0f)))) / TilePixels)};
   } else {
+    if (config->orientations.empty()) return List<Drawable>{};
+
     size_t orientationIndex = config->findValidOrientation(world, position, direction);
     if (orientationIndex == NPos) {
       // If we aren't in a valid orientation, still need to draw something at
@@ -620,10 +627,16 @@ List<Drawable> ObjectDatabase::cursorHintDrawables(World const* world, String co
     }
 
     auto orientation = config->orientations.at(orientationIndex);
+
+    StringMap<String> imageKeys;
+    imageKeys.set("color", orientation->config.get("color", "default").toString().takeUtf8());
+    for (auto p : orientation->config.get("defaultImageKeys", JsonObject()).toObject())
+      imageKeys.set(p.first, p.second.toString());
+
     for (auto const& layer : orientation->imageLayers) {
       Drawable drawable = layer;
       auto& image = drawable.imagePart().image;
-      image = AssetPath::join(image).replaceTags(StringMap<String>(), true, "default");
+      image = AssetPath::join(image).replaceTags(imageKeys, true, "default");
       if (orientation->flipImages)
         drawable.scale(Vec2F(-1, 1), drawable.boundBox(false).center() - drawable.position);
       drawables.append(std::move(drawable));

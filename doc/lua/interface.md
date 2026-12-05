@@ -198,9 +198,9 @@ Note that with the default tooltip sprite at `$assets/interface/rightBarTooltipB
 
 #### `Maybe<StringList>` chat.command(`String` chatText, `Maybe<bool>` addToHistory, `Maybe<String>` sendMode)
 
-#### `Maybe<StringList>` interface.doChat(`String` chatText, `Maybe<bool>` addToHistory, `Maybe<String>` sendMode)
+#### `StringList` interface.doChat(`String` chatText, `Maybe<bool>` addToHistory, `Maybe<String>` sendMode)
 
-Sends/enters a chat message exactly as if it were sent through the vanilla chat interface, returning any _client-side_ command results as a list of strings, or `nil` if no such results were returned.
+Sends/enters a chat message exactly as if it were sent through the vanilla chat interface, returning any _client-side_ command results as a list of strings, or an empty array if no such results were returned.
 
 If `addToHistory` is `true`, the sent/entered chat message is put in the player's sent chat message history (accessible with the arrow keys in the chat box).
 

@@ -42,6 +42,9 @@ uniform float ptExposure;
 uniform float ptHighlightCap;
 uniform float ptNormalStrength;
 
+// FezzedOne: Toggle for Futara-style alpha fullbright.
+uniform bool futaraFullbright;
+
 in vec2 fragmentTextureCoordinate;
 flat in int fragmentTextureIndex;
 in vec4 fragmentColor;
@@ -317,8 +320,8 @@ void main() {
   vec4 finalColor = texColor * fragmentColor;
   float finalLightMapMultiplier = fragmentLightMapMultiplier * lightMapMultiplier;
 
-  // Magic Starbound fullbright alpha (254 / 255)
-  if (abs(texColor.a - 0.99607843137) < 0.002) {
+  // FezzedOne: Futara-style alpha fullbright. Toggleable in the xShade menu now.
+  if (futaraFullbright && abs(texColor.a - 0.99607843137) < 0.002) {
     finalColor.a = fragmentColor.a;
     if (fancyLightingEnabled)
       finalColor.rgb *= 1.18;

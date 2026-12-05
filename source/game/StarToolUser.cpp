@@ -1,28 +1,28 @@
 #include "StarToolUser.hpp"
-#include "StarRoot.hpp"
-#include "StarItemDatabase.hpp"
+#include "StarActivatableItem.hpp"
+#include "StarActiveItem.hpp"
 #include "StarArmors.hpp"
+#include "StarAssets.hpp"
 #include "StarCasting.hpp"
 #include "StarImageProcessing.hpp"
+#include "StarInspectionTool.hpp"
+#include "StarItemDatabase.hpp"
 #include "StarLiquidItem.hpp"
 #include "StarMaterialItem.hpp"
 #include "StarObject.hpp"
-#include "StarTools.hpp"
-#include "StarActivatableItem.hpp"
-#include "StarObjectItem.hpp"
-#include "StarAssets.hpp"
 #include "StarObjectDatabase.hpp"
-#include "StarWorld.hpp"
-#include "StarActiveItem.hpp"
+#include "StarObjectItem.hpp"
+#include "StarRoot.hpp"
 #include "StarStatusController.hpp"
-#include "StarInspectionTool.hpp"
+#include "StarTools.hpp"
+#include "StarWorld.hpp"
 
 namespace Star {
 
 ToolUser::ToolUser()
-  : m_beamGunRadius(), m_beamGunGlowBorder(), m_objectPreviewInnerAlpha(), m_objectPreviewOuterAlpha(), m_user(nullptr),
-    m_fireMain(), m_fireAlt(), m_edgeTriggeredMain(), m_edgeTriggeredAlt(), m_edgeSuppressedMain(), m_edgeSuppressedAlt(),
-    m_suppress() {
+    : m_beamGunRadius(), m_beamGunGlowBorder(), m_objectPreviewInnerAlpha(), m_objectPreviewOuterAlpha(), m_user(nullptr),
+      m_fireMain(), m_fireAlt(), m_edgeTriggeredMain(), m_edgeTriggeredAlt(), m_edgeSuppressedMain(), m_edgeSuppressedAlt(),
+      m_suppress() {
   auto assets = Root::singleton().assets();
   m_beamGunRadius = assets->json("/player.config:initialBeamGunRadius").toFloat();
   m_beamGunGlowBorder = assets->json("/player.config:previewGlowBorder").toInt();
@@ -55,6 +55,10 @@ ToolUser::ToolUser()
   m_altFireTimerNetState.setInterpolator(interpolateTimer);
   m_primaryTimeFiringNetState.setInterpolator(interpolateTimer);
   m_altTimeFiringNetState.setInterpolator(interpolateTimer);
+
+  m_cachedObjectPreview = {};
+  m_cachedObjectPreviewPosition = Vec2I();
+  m_cachedObjectItem = {};
 }
 
 Json ToolUser::diskStore() const {
@@ -165,15 +169,18 @@ Maybe<float> ToolUser::toolRadius() const {
   return {};
 }
 
-List<Drawable> ToolUser::renderObjectPreviews(Vec2F aimPosition, Direction walkingDirection, bool inToolRange, Vec4B favoriteColor) const {
+List<Drawable> ToolUser::renderObjectPreviews(Vec2F aimPosition, Direction walkingDirection, bool inToolRange, Vec4B favoriteColor) {
   // FezzedOne: Don't show an object preview if the placement position isn't in the player's tool range.
   if (m_suppress.get() || !m_user || !inToolRange)
     return {};
 
   auto generate = [&](ObjectItemPtr item) -> List<Drawable> {
+    Vec2I aimPos(aimPosition.floor());
+    // WasabiRaptor: Optimisation for held object items with a lot of parameters that can chug when checking placement constraints / orientations.
+    if ((aimPos == m_cachedObjectPreviewPosition) && (item == m_cachedObjectItem))
+      return m_cachedObjectPreview;
     auto objectDatabase = Root::singleton().objectDatabase();
 
-    Vec2I aimPos(aimPosition.floor());
     auto drawables = objectDatabase->cursorHintDrawables(m_user->world(), item->objectName(),
         aimPos, walkingDirection, item->objectParameters());
 
@@ -200,6 +207,9 @@ List<Drawable> ToolUser::renderObjectPreviews(Vec2F aimPosition, Direction walki
         drawable.imagePart().addDirectives(imageOperationToString(op), true);
       drawable.color = opacityMask;
     }
+    m_cachedObjectPreview = drawables;
+    m_cachedObjectItem = item;
+    m_cachedObjectPreviewPosition = aimPos;
     return drawables;
   };
 
@@ -208,7 +218,8 @@ List<Drawable> ToolUser::renderObjectPreviews(Vec2F aimPosition, Direction walki
   else if (auto alt = as<ObjectItem>(m_altHandItem.get()))
     return generate(alt);
   else
-    return {};
+    m_cachedObjectItem.reset();
+  return {};
 }
 
 Maybe<Direction> ToolUser::setupHumanoidHandItems(Humanoid& humanoid, Vec2F position, Vec2F aimPosition) const {
@@ -852,4 +863,4 @@ void ToolUser::netElementsNeedStore() {
     m_altItemActiveNetState.set(false);
 }
 
-}
+} // namespace Star

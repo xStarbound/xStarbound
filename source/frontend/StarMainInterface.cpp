@@ -1030,8 +1030,9 @@ void MainInterface::doChat(String const& chat, bool addToHistory) {
 }
 
 Maybe<List<String>> MainInterface::doChatCallback(String& chat, bool addToHistory, Maybe<ChatSendMode> sendMode) {
+  // FezzedOne: This bit was modified for OpenStarbound mod compatibility, because some mods don't bother to check.
   if (chat.empty())
-    return {};
+    return List<String>{};
 
   bool gotCommandResult = false;
   List<String> finalResult = {};
@@ -1051,7 +1052,7 @@ Maybe<List<String>> MainInterface::doChatCallback(String& chat, bool addToHistor
   if (addToHistory)
     m_chat->addHistory(chat);
 
-  return gotCommandResult ? finalResult : Maybe<List<String>>{};
+  return gotCommandResult ? finalResult : List<String>{};
 }
 
 void MainInterface::addChatMessage(ChatReceivedMessage const& message, bool showChat) {

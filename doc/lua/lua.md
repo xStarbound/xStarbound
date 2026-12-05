@@ -474,3 +474,26 @@ Other Lua functions invoked by the engine are fairly self-explanatory; see the b
 - **`Maybe<String>` clientConnected(`ClientId` client):** _Only available on xStarbound v4.0+ servers._ Invoked in the server-side command processor script context whenever a client has successfully connected to the server. The client ID is that of the client that has just connected. Used by xStarbound for client connection messages (they're scriptable now!).
 
 - **`Maybe<String>` clientDisconnected(`ClientId` client):** _Only available on xStarbound v4.0+ servers._ Invoked in the server-side command processor script context whenever a client has disconnected (or been disconnected) from the server. The client ID is that of the client that has just disconnected (or been disconnected). Used by xStarbound for client disconnection messages (they're scriptable now!).
+
+- **`List<LuaTable>` applyDamageRequest(`List<LuaTable>` damageRequestsToCheck):** Invoked in a primary script context for a player, monster or NPC, or (on xStarbound v5.0+, Asterbound and OpenStarbound) in an object's script context, whenever the entity takes damage (regular damage, _not_ including tile damage in the case of objects). Takes an array of damage requests and must return an array of any number (including zero) of valid damage requests; any other return value logs an error, with no damage request getting passed on. If the array is empty, no damage requests get passed on to the engine and the entity takes no damage. A valid damage request array looks like this:
+
+  ```lua
+  {
+    { -- Each entry in the array is a damage request following this template.
+      sourceEntityId = damageRequest.sourceEntityId, -- An entity ID for the entity that is dealing the damage.
+      targetEntityId = entity.id(), -- An entity ID for the entity that is taking the damage.
+      position = mcontroller.position(), -- A `Vec2F` position for where the damage or hit took place.
+      damageDealt = damage, -- A numerical (`float`) amount of damage that should be shown as dealt;
+      -- i.e., what the damage number particle shows if it's displayed.
+      healthLost = healthLost, -- A numerical (`float`) amount of health to remove from the entity's health stat.
+      hitType = hitType, -- A `String` hit type. Helps determine the hit animation to use.
+      -- The hit type must be one of `"Hit"`, `"StrongHit"`, `"WeakHit"`, `"ShieldHit"` or `"Kill"`.
+      damageSourceKind = damageRequest.damageSourceKind, -- A `String` damage source kind; these are defined in `.damage` files.
+      -- Helps determine the hit animation to use.
+      targetMaterialKind = status.statusProperty("targetMaterialKind") -- A `String` material kind used in conjunction with the damage source kind
+      -- to determine the hit animation to use.
+    },
+    -- Potentially other damage requests ...
+  }
+
+  ```

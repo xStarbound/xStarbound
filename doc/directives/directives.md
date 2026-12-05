@@ -2,7 +2,7 @@
 
 Image processing directives are used to modify a base image asset before it is displayed by the game engine.
 
-> **Performance optimisations:** On xStarbound v4.6+ and OpenStarbound v0.1.16+, the directives parser and image processor have been rewritten and significantly optimised with generated clothing items and the like in mind (thanks to @LumiKalt and @Novaenia, with a few additional xStarbound-only optimisations added by @FezzedOne). Several optimisations by Kae are present on oSBM. Aside from bugfixes for a few Linux- and macOS-specific discrepancies (as noted below), these optimisations should have no visual effect on image operation outputs.
+> **Performance optimisations:** On xStarbound v4.6+, Asterbound and OpenStarbound v0.1.16+, the directives parser and image processor have been rewritten and significantly optimised with generated clothing items and the like in mind (thanks to @LumiKalt and @Novaenia, with a few additional xStarbound-only optimisations added by @FezzedOne). Several optimisations by Kae are present on oSBM. Aside from bugfixes for a few Linux- and macOS-specific discrepancies (as noted below), these optimisations should have no visual effect on image operation outputs.
 
 ### Syntax
 
@@ -30,7 +30,7 @@ The following types of arguments are used in directive operations.
 - `colour`: A valid hex colour code. Can be in `RGB`, `RGBA`, `RRGGBB` or `RRGGBBAA` format.
 - `skip`: The optional literal `skip`, only used in `scalenearest`.
 
-**Image asset paths:** Question marks (`?`), semicolons (`;`) and equal signs (`=`) cannot be used in image asset names, or the names of directories containing them, because of their special meaning to the directive parser. For `path+` arguments, plus signs (`+`) are also disallowed. As such, for this and other reasons, asset file and directory names should be restricted to only alphanumeric characters.
+**Image asset paths:** Question marks (`?`), semicolons (`;`) and equal signs (`=`) cannot be used in image asset names, or the names of directories containing them, because of their special meaning to the directive parser. For `path+` arguments, plus signs (`+`) are also disallowed. As such, for this and other reasons, asset file and directory names should be restricted to only alphanumeric characters, dashes and underscores.
 
 **X and Y values:** As with the `Image` methods (see `$doc/lua/image.md`), all directive operations assume the image origin is at the _lower left_ corner of the image, with increasing Y values going _up_. This is opposite to how most image editors handle coordinates.
 
@@ -54,9 +54,9 @@ xStarbound supports the image operations listed below. Names and arguments are i
 - **`blendscreen=blendImages;x;y`:** `blendimages` (`path+`), `x` (`int`), `y` (`int`). Same as above, but does division instead of multiplication.
 - **`multiply=multColour`:** Multiplies all pixel colour values in the image by the given `multColour` (`colour`).
 - **`border=pixels;startColour;endColour`:** Adds a border that is a specified number of `pixels` (`uint`) thick, Starting with the `startColour` (`colour`) on the inside, the border colour transitions to the `endColour` (`colour`) on the outside. If the border is one pixel thick, the `startColour` and `endColour` will be mixed together in the one-pixel border, with no transition. The pixel width is capped to 128 on xStarbound to prevent potential exploits. For the purpose of calculating the distance from the nearest non-transparent pixel to find edges, an image pixel (prior to this directive's application) must have an alpha value of `0` / `0x0` (invisible) to count as «transparent»; otherwise it is opaque and no border is drawn over it.
-  - _xStarbound/OpenStarbound text directives:_ On xStarbound and OpenStarbound, `border` directives in text escape codes count any pixel that is not fully opaque (i.e., one with an alpha value other than `255` / `0xff`) as «transparent» for edge finding, and additionally will blend the border colour into the original pixel colour, making it appear as if the border were underlaid.
+  - _xStarbound/Asterbound/OpenStarbound text directives:_ On xStarbound, Asterbound and OpenStarbound, `border` directives in text escape codes count any pixel that is not fully opaque (i.e., one with an alpha value other than `255` / `0xff`) as «transparent» for edge finding, and additionally will blend the border colour into the original pixel colour, making it appear as if the border were underlaid.
 - **`outline=pixels;startColour;endColour`:** `startColour` (`colour`), `endColour` (`colour`), `pixels` (`uint`). Same as above, but also makes the base image pixels invisible.
-- **`scale=factor[;factorY]`:** Scales the image by the given scale `factor` (`float`) on both axes; if `factorY` is also specified, `factor` is the X scaling factor and `factorY` is the Y scaling factor. Uses bilinear scaling. Capped to `4096` to prevent exploits on xStarbound; additionally, negative values log a warning on xStarbound.
+- **`scale=factor[;factorY]`:** Scales the image by the given scale `factor` (`float`) on both axes; if `factorY` is also specified, `factor` is the X scaling factor and `factorY` is the Y scaling factor. Uses bilinear scaling. Negative values log a warning on xStarbound and Asterbound. On xStarbound, the maximum number of new pixels processed by this directive (_after_ scale multiplication) is capped by a configurable pixel limit (see _Parser and pixel limits_ below); the limit dynamically accounts for any directive reordering optimisations that reduce the number of actually processed pixels.
 
 > **WARNING:** Using `?scale` with a negative value on a drawable will **crash** any stock Starbound client that renders that drawable. You deserve any server ban you get for doing this sort of malicious shit.
 
