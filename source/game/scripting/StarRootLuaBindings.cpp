@@ -24,8 +24,10 @@
 #include "StarNameGenerator.hpp"
 #include "StarNpc.hpp"
 #include "StarNpcDatabase.hpp"
+#include "StarPlantDatabase.hpp"
 #include "StarProjectileDatabase.hpp"
 #include "StarRoot.hpp"
+#include "StarSpeciesDatabase.hpp"
 #include "StarStatusEffectDatabase.hpp"
 #include "StarStoredFunctions.hpp"
 #include "StarTechDatabase.hpp"
@@ -78,7 +80,31 @@ LuaCallbacks LuaBindings::makeRootCallbacks() {
   callbacks.registerCallbackWithSignature<Maybe<String>, String>("assetOrigin", bind(RootCallbacks::assetSource, root, _1));
   callbacks.registerCallbackWithSignature<Maybe<List<String>>, String>("assetPatchSources", bind(RootCallbacks::assetPatchSources, root, _1));
   callbacks.registerCallbackWithSignature<List<String>>("assetSources", bind(RootCallbacks::assetSources, root));
-  callbacks.registerCallbackWithSignature<Maybe<List<String>>, String>("assetSourcePaths", bind(RootCallbacks::assetSourcePaths, root, _1));
+  // Supports both xStarbound's assetSourcePaths(sourcePath: string) and OpenStarbound's assetSourcePaths(withMetadata?: bool).
+  callbacks.registerCallback("assetSourcePaths", [root](LuaEngine& engine, LuaValue const& arg) -> LuaValue {
+    if (auto sourcePath = arg.ptr<LuaString>()) {
+      auto res = RootCallbacks::assetSourcePaths(root, sourcePath->toString());
+      return res ? engine.luaFrom(*res) : LuaNil;
+    }
+    bool withMetadata = false;
+    if (auto b = arg.ptr<LuaBoolean>())
+      withMetadata = *b;
+    auto assets = root->assets();
+    auto assetSources = assets->assetSources();
+    auto table = engine.createTable(assetSources.size(), 0);
+    if (withMetadata) {
+      for (auto const& assetSource : assetSources)
+        table.set(assetSource, assets->assetSourceMetadata(assetSource));
+    } else {
+      size_t i = 0;
+      for (auto const& assetSource : assetSources)
+        table.set(++i, assetSource);
+    }
+    return table;
+  });
+  callbacks.registerCallback("assetsScan", [root](Maybe<String> const& a, Maybe<String> const& b) -> StringList {
+    return b ? root->assets()->scan(a.value(), *b) : root->assets()->scan(a.value());
+  });
   callbacks.registerCallbackWithSignature<Json, String>("assetSourceMetadata", bind(RootCallbacks::assetSourceMetadata, root, _1));
   callbacks.registerCallbackWithSignature<String, String>("assetData", bind(RootCallbacks::assetData, root, _1));
   callbacks.registerCallbackWithSignature<Json, String>("assetJson", bind(RootCallbacks::assetJson, root, _1));
@@ -322,6 +348,22 @@ LuaCallbacks LuaBindings::makeRootCallbacks() {
 
   callbacks.registerCallbackWithSignature<Maybe<String>, String>("treeFoliageDirectory", [root](String const& foliageName) {
     return root->plantDatabase()->treeFoliageDirectory(foliageName);
+  });
+
+  callbacks.registerCallback("treeFoliageConfig", [root](String const& typeName) -> Json {
+    return root->plantDatabase()->treeFoliageConfig(typeName);
+  });
+  callbacks.registerCallback("treeStemConfig", [root](String const& typeName) -> Json {
+    return root->plantDatabase()->treeStemConfig(typeName);
+  });
+  callbacks.registerCallback("speciesConfig", [root](String const& species) -> Json {
+    return root->speciesDatabase()->species(species)->config();
+  });
+  callbacks.registerCallback("biomeConfig", [root](String const& typeName) -> Json {
+    return root->biomeDatabase()->biomeConfig(typeName);
+  });
+  callbacks.registerCallback("elementalType", [root](String const& damageKindName) -> String {
+    return root->damageDatabase()->damageKind(damageKindName).elementalType;
   });
 
   callbacks.registerCallback("collection", [root](String const& collectionName) {

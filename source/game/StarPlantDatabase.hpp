@@ -102,6 +102,8 @@ public:
   String treeFoliageShape(String const& foliageName) const;
   Maybe<String> treeStemDirectory(String const& stemName) const;
   Maybe<String> treeFoliageDirectory(String const& foliageName) const;
+  Json treeFoliageConfig(String const& foliageName) const;
+  Json treeStemConfig(String const& stemName) const;
   // Throws an exception if stem shape and foliage shape do not match
   TreeVariant buildTreeVariant(String const& stemName, float stemHueShift, String const& foliageName, float foliageHueShift) const;
   // Build a foliage-less tree
@@ -122,6 +124,7 @@ private:
   struct Config {
     String directory;
     Json settings;
+    Json toJson() const;
   };
 
   StringMap<Config> m_treeStemConfigs;

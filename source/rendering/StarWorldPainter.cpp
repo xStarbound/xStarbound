@@ -209,6 +209,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
 
   if (sd.valid) {
     m_renderer->setGlobalEffectParameter("worldTime", sd.worldTime);
+    m_renderer->setGlobalEffectParameter("time", sd.worldTime);
     m_renderer->setGlobalEffectParameter("timeOfDay", sd.timeOfDay);
     m_renderer->setGlobalEffectParameter("dayCycle", sd.dayCycle);
     m_renderer->setGlobalEffectParameter("dayLevel", sd.dayLevel);

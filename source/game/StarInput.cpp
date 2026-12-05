@@ -203,6 +203,7 @@ Input::BindEntry::BindEntry(String entryId, Json const& config, BindCategory con
   category = &parentCategory;
   id = entryId;
   name = config.getString("name", id);
+  tags = jsonToStringList(config.get("tags", JsonArray()));
 
   for (Json const& jBind : config.getArray("default", {})) {
     try
@@ -373,7 +374,18 @@ void Input::reset() {
   eraseWhere(m_keyStates,        eraseCond);
   eraseWhere(m_mouseStates,      eraseCond);
   eraseWhere(m_controllerStates, eraseCond);
-  eraseWhere(m_bindStates,       eraseCond);
+  eraseWhere(m_bindStates, [&](auto& p) {
+    if (p.second.held) {
+      p.second.reset();
+      return false;
+    }
+    for (auto const& tag : p.first->tags) {
+      auto find = m_activeTags.find(tag);
+      if (find != m_activeTags.end() && !--find->second)
+        m_activeTags.erase(find);
+    }
+    return true;
+  });
 }
 
 void Input::update() {
@@ -395,7 +407,7 @@ bool Input::handleInput(InputEvent const& input, bool gameProcessed) {
       
       if (auto binds = m_bindMappings.ptr(keyDown->key)) {
         for (auto bind : filterBindEntries(*binds, keyDown->mods))
-          m_bindStates[bind].press();
+          addBindState(bind).press();
       }
     }
   } else if (auto keyUp = input.ptr<KeyUpEvent>()) {
@@ -417,6 +429,7 @@ bool Input::handleInput(InputEvent const& input, bool gameProcessed) {
       }
     }
   } else if (auto mouseDown = input.ptr<MouseButtonDownEvent>()) {
+    m_mousePosition = Vec2F(mouseDown->mousePosition);
     if (!gameProcessed) {
       auto& state = m_mouseStates[mouseDown->mouseButton];
       state.pressPositions.append(mouseDown->mousePosition);
@@ -424,10 +437,11 @@ bool Input::handleInput(InputEvent const& input, bool gameProcessed) {
 
       if (auto binds = m_bindMappings.ptr(mouseDown->mouseButton)) {
         for (auto bind : filterBindEntries(*binds, m_pressedMods))
-          m_bindStates[bind].press();
+          addBindState(bind).press();
       }
     }
   } else if (auto mouseUp = input.ptr<MouseButtonUpEvent>()) {
+    m_mousePosition = Vec2F(mouseUp->mousePosition);
     if (auto state = m_mouseStates.ptr(mouseUp->mouseButton)) {
       state->releasePositions.append(mouseUp->mousePosition);
       state->release();
@@ -439,6 +453,10 @@ bool Input::handleInput(InputEvent const& input, bool gameProcessed) {
           state->release();
       }
     }
+  } else if (auto mouseMove = input.ptr<MouseMoveEvent>()) {
+    m_mousePosition = Vec2F(mouseMove->mousePosition);
+  } else if (auto mouseWheel = input.ptr<MouseWheelEvent>()) {
+    m_mousePosition = Vec2F(mouseWheel->mousePosition);
   }
 
   return false;
@@ -447,6 +465,7 @@ bool Input::handleInput(InputEvent const& input, bool gameProcessed) {
 void Input::rebuildMappings() {
   reset();
   m_bindMappings.clear();
+  m_activeTags.clear();
 
   for (auto& category : m_bindCategories) {
     for (auto& pair : category.second.entries) {
@@ -560,6 +579,25 @@ Maybe<List<Vec2I>> Input::mouseUp(MouseButton button) {
       return state->releasePositions;
   }
   return {};
+}
+
+Input::InputState& Input::addBindState(BindEntry const* bindEntry) {
+  auto insertion = m_bindStates.insert(bindEntry, InputState());
+  if (insertion.second) {
+    for (auto const& tag : bindEntry->tags)
+      ++m_activeTags[tag];
+  }
+  return insertion.first->second;
+}
+
+Vec2F Input::mousePosition() const {
+  return m_mousePosition;
+}
+
+unsigned Input::getTag(String const& tagName) const {
+  if (auto tag = m_activeTags.ptr(tagName))
+    return *tag;
+  return 0;
 }
 
 void Input::resetBinds(String const& categoryId, String const& bindId) {

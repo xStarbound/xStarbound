@@ -49,6 +49,9 @@ LuaCallbacks LuaBindings::makeInputCallbacks() {
     return std::move(result);
   });
 
+  callbacks.registerCallbackWithSignature<Vec2F>("mousePosition", bind(mem_fn(&Input::mousePosition), input));
+  callbacks.registerCallbackWithSignature<unsigned, String>("getTag", bind(mem_fn(&Input::getTag), input, _1));
+
   return callbacks;
 }
 

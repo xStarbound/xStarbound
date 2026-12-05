@@ -18,7 +18,7 @@ Every entry in `/client.config:postProcessLayers` can declare an optional `"stag
 | `"postForeground"` | After foreground tiles, entities, and front particles; before nametags/bars | Volumetric god-rays, world-space distortion, weather collisions  |
 | `"postWorld"`      | After all world rendering; before UI (default)                              | fake HDR bloom, tone-mapping, CRT, color grading, screen effects |
 
-In-world stages automatically restore the `"world"` shader and `"world"` framebuffer after executing. For mod compatibility with OpenStarbound shaders, framebuffer references to `"main"` automatically alias to `"world"`.
+In-world stages automatically restore the `"world"` shader and `"world"` framebuffer after executing. For mod compatibility with OpenStarbound shaders, framebuffer references to `"main"` automatically alias to `"world"`, patches targeting `/rendering/opengl.config` are merged into `/rendering/opengl20.config`, and `"hdr"` framebuffer modes (`"FromSetting"`, `"Enabled"`, `"Disabled"`) are supported natively.
 
 ---
 
@@ -72,7 +72,7 @@ uniform int renderLayer;            // Current world render layer ID
 uniform int tileRenderLayer;        // 0 = non-tile/entities, 1 = background tiles, 2 = foreground/midground tiles
 ```
 
-Fullscreen effects using `basic.vert` also automatically receive:
+Fullscreen effects that only need screen coordinates should use `basic.vert` (kept minimal and 100% compatible with existing OpenStarbound post-process shaders). Fullscreen effects that want world-space UVs and tile coordinates should use `worldspace.vert`, which provides:
 
 ```glsl
 in vec2 fragmentUv;            // Normalized [0, 1] viewport UV

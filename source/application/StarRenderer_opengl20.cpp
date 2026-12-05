@@ -118,7 +118,7 @@ Vec2U OpenGl20Renderer::screenSize() const {
   return m_screenSize;
 }
 
-void OpenGl20Renderer::parseGlTextureFormat(Maybe<String> const& explicitFormat, bool alpha, GLenum& internalFormat, GLenum& format, GLenum& type) {
+void OpenGl20Renderer::parseGlTextureFormat(Maybe<String> const& explicitFormat, bool hdr, bool alpha, GLenum& internalFormat, GLenum& format, GLenum& type) {
   if (explicitFormat) {
     String f = explicitFormat->toUpper();
     if (f == "RGBA32F") {
@@ -172,6 +172,13 @@ void OpenGl20Renderer::parseGlTextureFormat(Maybe<String> const& explicitFormat,
       type = GL_UNSIGNED_BYTE;
       return;
     }
+  }
+  if (hdr) {
+    // Use RGBA16F even when alpha is omitted so FBO completeness is guaranteed across all GL drivers.
+    format = GL_RGBA;
+    internalFormat = GL_RGBA16F;
+    type = GL_FLOAT;
+    return;
   }
   format = alpha ? GL_RGBA : GL_RGB;
   internalFormat = alpha ? GL_RGBA8 : GL_RGB8;
@@ -238,6 +245,14 @@ OpenGl20Renderer::GlFrameBuffer::GlFrameBuffer(Json const& fbConfig) : config(fb
   sizeDiv = max<unsigned>(1, config.getUInt("sizeDiv", 1));
   sizeMul = max<unsigned>(1, config.getUInt("sizeMul", 1));
   alpha = config.getBool("alpha", false) || (explicitFormat && explicitFormat->toUpper().beginsWith("RGBA"));
+  if (auto hdrJson = config.opt("hdr")) {
+    if (hdrJson->isType(Json::Type::Bool))
+      hdr = hdrJson->toBool();
+    else if (hdrJson->isType(Json::Type::String)) {
+      String mode = hdrJson->toString();
+      hdr = mode.equalsIgnoreCase("Enabled") || mode.equalsIgnoreCase("FromSetting") || mode.equalsIgnoreCase("true");
+    }
+  }
 
   Vec2U size = Vec2U(256, 256);
   if (auto oSize = config.optArray("size")) {
@@ -260,7 +275,7 @@ OpenGl20Renderer::GlFrameBuffer::GlFrameBuffer(Json const& fbConfig) : config(fb
 
     glBindTexture(GL_TEXTURE_2D, tex->glTextureId());
     GLenum internalFormat, format, type;
-    parseGlTextureFormat(fmtOverride ? fmtOverride : explicitFormat, alpha, internalFormat, format, type);
+    parseGlTextureFormat(fmtOverride ? fmtOverride : explicitFormat, hdr, alpha, internalFormat, format, type);
     glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, currentSize[0], currentSize[1], 0, format, type, NULL);
     if (addressing == TextureAddressing::Clamp) {
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -336,7 +351,7 @@ void OpenGl20Renderer::GlFrameBuffer::enableAlt() {
 
     glBindTexture(GL_TEXTURE_2D, tex->glTextureId());
     GLenum internalFormat, format, type;
-    parseGlTextureFormat(fmtOverride ? fmtOverride : explicitFormat, alpha, internalFormat, format, type);
+    parseGlTextureFormat(fmtOverride ? fmtOverride : explicitFormat, hdr, alpha, internalFormat, format, type);
     glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, currentSize[0], currentSize[1], 0, format, type, NULL);
     if (addressing == TextureAddressing::Clamp) {
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -396,7 +411,7 @@ void OpenGl20Renderer::GlFrameBuffer::resize(Vec2U const& newSize) {
       return;
     tex->textureSize = currentSize;
     GLenum internalFormat, format, type;
-    parseGlTextureFormat(fmtOverride ? fmtOverride : explicitFormat, alpha, internalFormat, format, type);
+    parseGlTextureFormat(fmtOverride ? fmtOverride : explicitFormat, hdr, alpha, internalFormat, format, type);
     glBindTexture(GL_TEXTURE_2D, tex->glTextureId());
     glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, currentSize[0], currentSize[1], 0, format, type, NULL);
   };
@@ -838,7 +853,10 @@ bool OpenGl20Renderer::switchEffectConfig(String const& name) {
     resolvedOutFb = (*outFrameBufferId == "main" && !m_frameBuffers.contains("main") && m_frameBuffers.contains("world"))
                         ? String("world")
                         : *outFrameBufferId;
-    switchGlFrameBuffer(getGlFrameBuffer(resolvedOutFb), effect.doubleBuffered);
+    auto outBuf = getGlFrameBuffer(resolvedOutFb);
+    if (effect.doubleBuffered && !outBuf->hasAlt)
+      outBuf->enableAlt();
+    switchGlFrameBuffer(outBuf, effect.doubleBuffered);
   } else {
     m_currentFrameBuffer.reset();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -983,6 +1001,10 @@ void OpenGl20Renderer::startFrame() {
     if (frameBuffer.second->clear) {
       glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.second->drawId());
       glClear(GL_COLOR_BUFFER_BIT);
+      if (frameBuffer.second->hasAlt) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.second->readId(true));
+        glClear(GL_COLOR_BUFFER_BIT);
+      }
     }
     frameBuffer.second->blitted = false;
   }

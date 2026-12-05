@@ -197,6 +197,7 @@ private:
     Maybe<Vec2U> overrideSize;
     Vec2U currentSize = Vec2U(256, 256);
     bool alpha = false;
+    bool hdr = false;
     bool clear = true;
     bool blitted = false;
 
@@ -232,7 +233,7 @@ private:
 
   static bool logGlErrorSummary(String prefix);
   static void uploadTextureImage(PixelFormat pixelFormat, Vec2U size, uint8_t const* data);
-  static void parseGlTextureFormat(Maybe<String> const& explicitFormat, bool alpha, GLenum& internalFormat, GLenum& format, GLenum& type);
+  static void parseGlTextureFormat(Maybe<String> const& explicitFormat, bool hdr, bool alpha, GLenum& internalFormat, GLenum& format, GLenum& type);
   static void uploadUniformValue(GLint loc, RenderEffectParameter const& value);
 
   static RefPtr<GlLoneTexture> createGlTexture(Image const& texture, TextureAddressing addressing, TextureFiltering filtering);

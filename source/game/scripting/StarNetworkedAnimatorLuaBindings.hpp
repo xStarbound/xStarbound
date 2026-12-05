@@ -39,6 +39,10 @@ LuaCallbacks LuaBindings::makeNetworkedAnimatorCallbacks(NetworkedAnimator* netw
         parent.checkSmuggle();
         networkedAnimator->setFlipped(flipped, relativeCenterLine.value());
       });
+  callbacks.registerCallbackWithSignature<bool>(
+      "flipped", LUA_BIND_PROXY(parent, &NetworkedAnimator::flipped, networkedAnimator));
+  callbacks.registerCallbackWithSignature<float>(
+      "flippedRelativeCenterLine", LUA_BIND_PROXY(parent, &NetworkedAnimator::flippedRelativeCenterLine, networkedAnimator));
   callbacks.registerCallbackWithSignature<void, float>(
       "setAnimationRate", LUA_BIND_PROXY(parent, &NetworkedAnimator::setAnimationRate, networkedAnimator, _1));
   callbacks.registerCallbackWithSignature<void, String, float, bool>(
@@ -53,6 +57,11 @@ LuaCallbacks LuaBindings::makeNetworkedAnimatorCallbacks(NetworkedAnimator* netw
       [networkedAnimator, parent](String const& transformationGroup, float rotation, Maybe<Vec2F> const& rotationCenter) {
         parent.checkSmuggle();
         networkedAnimator->rotateTransformationGroup(transformationGroup, rotation, rotationCenter.value());
+      });
+  callbacks.registerCallback("rotateDegreesTransformationGroup",
+      [networkedAnimator, parent](String const& transformationGroup, float rotationDegrees, Maybe<Vec2F> const& rotationCenter) {
+        parent.checkSmuggle();
+        networkedAnimator->rotateTransformationGroup(transformationGroup, rotationDegrees * Constants::deg2rad, rotationCenter.value());
       });
   callbacks.registerCallback("scaleTransformationGroup",
       [networkedAnimator, parent](LuaEngine& engine, String const& transformationGroup, LuaValue scale, Maybe<Vec2F> const& scaleCenter) {

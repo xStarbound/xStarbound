@@ -237,13 +237,29 @@ Assets::Assets(Settings settings, StringList assetSources) {
       return this->assetSources();
     });
 
-    callbacks.registerCallback("sourcePaths", [this](String const& path) -> Maybe<StringList> {
-      try {
-        return this->assetSourcePaths(path);
-      } catch (MapException const& e) {
-        return {};
+    // Supports both xStarbound's sourcePaths(sourcePath: string) and OpenStarbound's sourcePaths(withMetadata?: bool).
+    callbacks.registerCallback("sourcePaths", [this](LuaEngine& engine, LuaValue const& arg) -> LuaValue {
+      if (auto path = arg.ptr<LuaString>()) {
+        try {
+          return engine.luaFrom(this->assetSourcePaths(path->toString()));
+        } catch (MapException const&) {
+          return LuaNil;
+        }
       }
-      return {};
+      bool withMetadata = false;
+      if (auto b = arg.ptr<LuaBoolean>())
+        withMetadata = *b;
+      auto sources = this->assetSources();
+      auto table = engine.createTable(sources.size(), 0);
+      if (withMetadata) {
+        for (auto const& source : sources)
+          table.set(source, this->assetSourceMetadata(source));
+      } else {
+        size_t i = 0;
+        for (auto const& source : sources)
+          table.set(++i, source);
+      }
+      return table;
     });
 
     // Added WereTech's `assets.origin` from OpenStarbound.

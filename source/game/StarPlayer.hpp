@@ -525,6 +525,7 @@ public:
   using Entity::setTeam;
 
   NetworkedAnimatorPtr effectsAnimator();
+  String currentStateName() const { return StateNames.getRight(m_state); }
 
   // We need to store ephemeral/large/always-changing networked properties that other clients can read. Candidates:
   // genericProperties:

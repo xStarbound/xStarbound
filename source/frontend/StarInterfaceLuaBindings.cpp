@@ -139,6 +139,9 @@ LuaCallbacks LuaBindings::makeClipboardCallbacks(MainInterface* mainInterfacePtr
   callbacks.registerCallback("setText", [mainInterface](String text) -> Maybe<String> {
     return GuiContext::singleton().maybeSetClipboard(std::move(text));
   });
+  callbacks.registerCallback("available", []() -> bool {
+    return true;
+  });
 
   return callbacks;
 }
