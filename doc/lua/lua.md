@@ -217,13 +217,13 @@ The following callbacks are available in all xStarbound Lua contexts:
 
 If an empty table or nothing is specified, creates an empty table set up to be recognised by the engine as a JSON array. If an existing, non-empty table is specified, the table is modified in place to be recognised by the engine as a JSON array, if possible (i.e., if the table contains only integer keys).
 
-**Note:** In stock Starbound and StarExtensions, `jarray` cannot take any arguments.
+**Note:** On retail Starbound, `jarray` cannot take any arguments.
 
 #### `JsonObject` jobject([`LuaTable` object])
 
 If an empty table or nothing is specified, creates an empty table set up to be recognised by the engine as a JSON object. If an existing, non-empty table is specified, the table is modified in place to be recognised by the engine as a JSON object, if possible (i.e., if the table contains only string or number keys, which are converted to strings using `fmt`).
 
-**Note:** In stock Starbound and StarExtensions, `jarray` cannot take any arguments.
+**Note:** On retail Starbound, `jarray` cannot take any arguments.
 
 #### `size_t` jsize(`Variant<LuaTable, JsonArray, JsonObject>` arrayOrObject)
 
@@ -239,7 +239,7 @@ Resizes a Lua table (usually a JSON array) so that it contains a given number of
 
 ### Assigning and removing `null` values in `JsonObject` and `JsonArray` tables
 
-To assign a JSON `null` value on xStarbound, simply assign `null` or `json.null` instead of `nil`. However, if you want to ensure your mod is compatible with stock Starbound, StarExtensions, OpenStarbound, etc., read on.
+To assign a JSON `null` value on xStarbound, simply assign `null` or `json.null` instead of `nil`. However, if you want to ensure your mod is compatible with stock Starbound, Asterbound, OpenStarbound, etc., read on.
 
 - To _assign_ a `null` value to a nonexistent key in an encoded JSON array or object, simply assign `nil` _once_ to the new key _after_ setting or creating the table (i.e., not within braces). If the key _is_ already assigned to a non-`nil` value, assign `nil` to it _twice_. Just to be safe, you can always double-assign any key you want to be explicitly `null` — it won't unassign the `nil` by accident.
 - To _remove_ a key with an explicit `null`, either use `jremove` or assign a non-`nil` value to the key and then reassign `nil` to it.
@@ -285,7 +285,7 @@ array[4] = nil -- Assigns `nil` to the fourth element. Array is now `[null, null
 >
 > _Character swapping:_ Mods that require «Lua smuggling» may have glitches after swapping, adding or removing player characters on xClient; if a `/swap`, `/add` or `/remove` command causes issues with your «smuggling»-dependent mods, avoid using those commands and go back to the main menu when you want to switch characters.
 
-> **WARNING FOR NON-XSTARBOUND CLIENTS AND SERVERS:** While xStarbound v4.5+ makes sharing references to Lua bindings between contexts (often called «Lua smuggling») memory-safe, on stock Starbound, StarExtensions, OpenStarbound and the like, **be careful about sharing references to engine callbacks or methods via `shared` or any metatable/table hacks, as calling them _WILL_ cause segfaults («access violations» on Windows)!** When in doubt, use message handlers or check your Lua binding references.
+> **WARNING FOR NON-XSTARBOUND/ASTERBOUND CLIENTS AND SERVERS:** While xStarbound v4.5+ makes sharing references to Lua bindings between contexts (often called «Lua smuggling») memory-safe, on stock Starbound, OpenStarbound and the like, **be careful about sharing references to engine callbacks or methods via `shared` or any metatable/table hacks, as calling them _WILL_ cause segfaults («access violations» on Windows)!** When in doubt, use message handlers or check your Lua binding references.
 
 There are five main ways to share data and make calls across Lua contexts on xStarbound:
 

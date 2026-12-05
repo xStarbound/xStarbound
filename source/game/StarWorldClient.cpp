@@ -1,9 +1,4 @@
-#include <algorithm>
-#include <cmath>
-#include <cstring>
 #include "StarWorldClient.hpp"
-#include "StarLiquidsDatabase.hpp"
-#include "StarMaterialDatabase.hpp"
 #include "StarAggressiveEntity.hpp"
 #include "StarBiome.hpp"
 #include "StarCurve25519.hpp"
@@ -14,7 +9,9 @@
 #include "StarItemDrop.hpp"
 #include "StarIterator.hpp"
 #include "StarLiquidTypes.hpp"
+#include "StarLiquidsDatabase.hpp"
 #include "StarLogging.hpp"
+#include "StarMaterialDatabase.hpp"
 #include "StarMaterialRenderProfile.hpp"
 #include "StarObject.hpp"
 #include "StarObjectDatabase.hpp"
@@ -26,6 +23,9 @@
 #include "StarStoredFunctions.hpp"
 #include "StarWorldImpl.hpp"
 #include "StarWorldTemplate.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 
 #if defined TRACY_ENABLE
 #include "tracy/Tracy.hpp"
@@ -570,8 +570,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
               isPt ? 1 : 0,
               isPt ? (int32_t)std::lround(ls.pointBeam * 100.0f) : 0,
               isPt ? (int32_t)std::lround(ls.beamAngle * 100.0f) : 0,
-              isPt ? (int32_t)std::lround(ls.beamAmbience * 100.0f) : 100
-            };
+              isPt ? (int32_t)std::lround(ls.beamAmbience * 100.0f) : 100};
           h.push((char const*)q, sizeof(q));
         }
         uint64_t digest = h.digest();
@@ -635,13 +634,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         ceilSnap(paddedWin.xMax(), GridSnap),
         ceilSnap(paddedWin.yMax(), GridSnap));
 
-    bool reuseGrid = m_hasCachedShaderGrid
-        && m_cachedShaderGridRect.xMin() <= innerNeed.xMin()
-        && m_cachedShaderGridRect.xMax() >= innerNeed.xMax()
-        && m_cachedShaderGridRect.yMin() <= innerNeed.yMin()
-        && m_cachedShaderGridRect.yMax() >= innerNeed.yMax()
-        && m_cachedShaderGridRect.width() <= snapTarget.width() + GridSnap * 2
-        && m_cachedShaderGridRect.height() <= snapTarget.height() + GridSnap * 2;
+    bool reuseGrid = m_hasCachedShaderGrid && m_cachedShaderGridRect.xMin() <= innerNeed.xMin() && m_cachedShaderGridRect.xMax() >= innerNeed.xMax() && m_cachedShaderGridRect.yMin() <= innerNeed.yMin() && m_cachedShaderGridRect.yMax() >= innerNeed.yMax() && m_cachedShaderGridRect.width() <= snapTarget.width() + GridSnap * 2 && m_cachedShaderGridRect.height() <= snapTarget.height() + GridSnap * 2;
     if (!reuseGrid) {
       m_cachedShaderGridRect = snapTarget;
       m_hasCachedShaderGrid = true;
@@ -688,8 +681,8 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
         return (foreground ? nt.foreground : nt.background) == selfMat;
       };
-      bool hasL  = eq(-1,  0), hasR  = eq( 1,  0), hasU  = eq( 0,  1), hasD  = eq( 0, -1);
-      bool hasUL = eq(-1,  1), hasUR = eq( 1,  1), hasLL = eq(-1, -1), hasLR = eq( 1, -1);
+      bool hasL = eq(-1, 0), hasR = eq(1, 0), hasU = eq(0, 1), hasD = eq(0, -1);
+      bool hasUL = eq(-1, 1), hasUR = eq(1, 1), hasLL = eq(-1, -1), hasLR = eq(1, -1);
       uint8_t mask = 0;
       if (!hasL && !hasU && !hasUL)
         mask |= (hasLL || hasUR) ? (1u << 0) : (1u << 4);
@@ -724,7 +717,8 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         float specularity = 0.25f;
         uint8_t fgSlopeMask = 0;
         float liquidFill = (tile.liquid.liquid != EmptyLiquidId && tile.liquid.level > 0.02f)
-            ? clamp(tile.liquid.level, 0.0f, 1.0f) : 0.0f;
+                               ? clamp(tile.liquid.level, 0.0f, 1.0f)
+                               : 0.0f;
 
         if (isRealMaterial(tile.foreground) || tile.foreground == StructureMaterialId) {
           auto const& prof = materialDatabase->materialOpticalProfile(tile.foreground);
@@ -789,26 +783,22 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         if (isRealMaterial(tile.foreground) || tile.foreground == StructureMaterialId) {
           auto sameFg = [&](int dx, int dy) -> bool {
             auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
-            return nt.foreground == tile.foreground
-                && nt.foregroundColorVariant == tile.foregroundColorVariant
-                && nt.foregroundHueShift == tile.foregroundHueShift;
+            return nt.foreground == tile.foreground && nt.foregroundColorVariant == tile.foregroundColorVariant && nt.foregroundHueShift == tile.foregroundHueShift;
           };
-          if (sameFg(-1,  0)) connMask |= (1u << 0);
-          if (sameFg( 1,  0)) connMask |= (1u << 1);
-          if (sameFg( 0, -1)) connMask |= (1u << 2);
-          if (sameFg( 0,  1)) connMask |= (1u << 3);
+          if (sameFg(-1, 0)) connMask |= (1u << 0);
+          if (sameFg(1, 0)) connMask |= (1u << 1);
+          if (sameFg(0, -1)) connMask |= (1u << 2);
+          if (sameFg(0, 1)) connMask |= (1u << 3);
         }
         if (isRealMaterial(tile.background) || tile.background == StructureMaterialId) {
           auto sameBg = [&](int dx, int dy) -> bool {
             auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
-            return nt.background == tile.background
-                && nt.backgroundColorVariant == tile.backgroundColorVariant
-                && nt.backgroundHueShift == tile.backgroundHueShift;
+            return nt.background == tile.background && nt.backgroundColorVariant == tile.backgroundColorVariant && nt.backgroundHueShift == tile.backgroundHueShift;
           };
-          if (sameBg(-1,  0)) connMask |= (1u << 4);
-          if (sameBg( 1,  0)) connMask |= (1u << 5);
-          if (sameBg( 0, -1)) connMask |= (1u << 6);
-          if (sameBg( 0,  1)) connMask |= (1u << 7);
+          if (sameBg(-1, 0)) connMask |= (1u << 4);
+          if (sameBg(1, 0)) connMask |= (1u << 5);
+          if (sameBg(0, -1)) connMask |= (1u << 6);
+          if (sameBg(0, 1)) connMask |= (1u << 7);
         }
 
         shapeData[idx + 0] = fgSlopeMask;
@@ -900,7 +890,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       float safeBeamAmbience = (isPoint && std::isfinite(light.beamAmbience)) ? clamp(light.beamAmbience, 0.0f, 1.0f) : 1.0f;
       Vec2F beamDir = Vec2F(1.0f, 0.0f).rotate(safeBeamAngle);
       float emitterRadius = (isPoint && safePointBeam > 0.25f) ? 0.22f
-          : (isPoint ? 0.34f : 0.48f);
+                                                               : (isPoint ? 0.34f : 0.48f);
       float distSq = (gp - gridCenter).magnitudeSquared();
       float beamBoost = (safePointBeam > 0.25f) ? 2.5f : 1.0f;
       float priority = (maxI * radius * beamBoost) / (1.0f + distSq * 0.0025f);
@@ -908,8 +898,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
           gp, radius, isPoint ? 1.0f : 0.0f,
           lightColor, maxI,
           beamDir, safePointBeam, safeBeamAmbience,
-          emitterRadius, Vec2F(0.0f, 0.0f), priority
-        };
+          emitterRadius, Vec2F(0.0f, 0.0f), priority};
       if (renderLightIsStatic[li])
         rawStaticLights.append(packed);
       else
@@ -1020,24 +1009,23 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         float maxHalf = max(areaHalf[0], areaHalf[1]);
         float radius = clamp(c.maxRadius + 0.45f * maxHalf, 6.0f, 48.0f);
         float emitterRadius = (c.count > 1)
-            ? clamp(0.45f + 0.28f * maxHalf, 0.35f, 1.35f)
-            : (c.flags == 1.0f ? 0.34f : 0.48f);
+                                  ? clamp(0.45f + 0.28f * maxHalf, 0.35f, 1.35f)
+                                  : (c.flags == 1.0f ? 0.34f : 0.48f);
         float distSq = (center - gridCenter).magnitudeSquared();
         float priority = max(c.maxPriority, (finalI * radius) / (1.0f + distSq * 0.0025f)) * (1.0f + 0.08f * min(c.count, 8));
         out.append(PackedGpuLight{
             center, radius, c.flags,
             finalColor, finalI,
             Vec2F(1.0f, 0.0f), 0.0f, 1.0f,
-            emitterRadius, areaHalf, priority
-          });
+            emitterRadius, areaHalf, priority});
       }
       return out;
     };
 
     // Pack static lights and hash world geometry + static lights to skip GPU static rebuild when unchanged
     List<PackedGpuLight> staticGpuLights = simplifiedStaticLighting
-        ? coalesceAreaLights(rawStaticLights)
-        : std::move(rawStaticLights);
+                                               ? coalesceAreaLights(rawStaticLights)
+                                               : std::move(rawStaticLights);
     constexpr size_t MaxStaticGpuLights = 192;
     if (staticGpuLights.size() > MaxStaticGpuLights) {
       std::partial_sort(staticGpuLights.begin(), staticGpuLights.begin() + MaxStaticGpuLights, staticGpuLights.end(),
@@ -1060,8 +1048,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
             l.gridPos[0], l.gridPos[1], l.radius, l.flags,
             l.color[0], l.color[1], l.color[2],
             l.beamDir[0], l.beamDir[1], l.pointBeam, l.beamAmbience,
-            l.areaHalf[0], l.areaHalf[1]
-          };
+            l.areaHalf[0], l.areaHalf[1]};
         sh.push((char const*)vals, sizeof(vals));
       }
       uint64_t staticDigest = sh.digest();
@@ -1082,17 +1069,29 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         for (size_t i = 0; i < staticGpuLights.size(); ++i) {
           auto const& l = staticGpuLights[i];
           float* row = sdata + i * 16;
-          row[0] = l.gridPos[0];     row[1] = l.gridPos[1];     row[2] = l.radius;        row[3] = l.flags;
-          row[4] = l.color[0];       row[5] = l.color[1];       row[6] = l.color[2];      row[7] = l.intensity;
-          row[8] = l.beamDir[0];     row[9] = l.beamDir[1];     row[10] = l.pointBeam;    row[11] = l.beamAmbience;
-          row[12] = l.emitterRadius; row[13] = 1.0f;            row[14] = l.areaHalf[0];  row[15] = l.areaHalf[1];
+          row[0] = l.gridPos[0];
+          row[1] = l.gridPos[1];
+          row[2] = l.radius;
+          row[3] = l.flags;
+          row[4] = l.color[0];
+          row[5] = l.color[1];
+          row[6] = l.color[2];
+          row[7] = l.intensity;
+          row[8] = l.beamDir[0];
+          row[9] = l.beamDir[1];
+          row[10] = l.pointBeam;
+          row[11] = l.beamAmbience;
+          row[12] = l.emitterRadius;
+          row[13] = 1.0f;
+          row[14] = l.areaHalf[0];
+          row[15] = l.areaHalf[1];
         }
       }
     }
 
     List<PackedGpuLight> gpuLights = simplifiedLighting
-        ? coalesceAreaLights(rawLights)
-        : std::move(rawLights);
+                                         ? coalesceAreaLights(rawLights)
+                                         : std::move(rawLights);
 
     // Cluster nearby particle/projectile lights so dense trails don't stack blinding additive energy or bloat GPU loops
     struct ParticleCluster {
@@ -1151,8 +1150,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
           gp, radius, 3.0f,
           col, maxI,
           Vec2F(1.0f, 0.0f), 0.0f, 1.0f,
-          0.36f, areaHalf, priority
-        });
+          0.36f, areaHalf, priority});
     }
 
     constexpr size_t MaxActiveGpuLights = 128;
@@ -1422,10 +1420,10 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
               continue;
             }
             int miss = 0;
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy,     idx)) miss |= (1 << 0);
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy,     idx)) miss |= (1 << 1);
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx,     (int)cy - 1, idx)) miss |= (1 << 2);
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx,     (int)cy + 1, idx)) miss |= (1 << 3);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy, idx)) miss |= (1 << 0);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy, idx)) miss |= (1 << 1);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx, (int)cy - 1, idx)) miss |= (1 << 2);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx, (int)cy + 1, idx)) miss |= (1 << 3);
             if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy - 1, idx)) miss |= (1 << 4);
             if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy - 1, idx)) miss |= (1 << 5);
             if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy + 1, idx)) miss |= (1 << 6);
@@ -1459,10 +1457,22 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       for (size_t i = 0; i < gpuLights.size(); ++i) {
         auto const& l = gpuLights[i];
         float* row = ldata + i * 16;
-        row[0] = l.gridPos[0];     row[1] = l.gridPos[1];     row[2] = l.radius;        row[3] = l.flags;
-        row[4] = l.color[0];       row[5] = l.color[1];       row[6] = l.color[2];      row[7] = l.intensity;
-        row[8] = l.beamDir[0];     row[9] = l.beamDir[1];     row[10] = l.pointBeam;    row[11] = l.beamAmbience;
-        row[12] = l.emitterRadius; row[13] = 1.0f;            row[14] = l.areaHalf[0];  row[15] = l.areaHalf[1];
+        row[0] = l.gridPos[0];
+        row[1] = l.gridPos[1];
+        row[2] = l.radius;
+        row[3] = l.flags;
+        row[4] = l.color[0];
+        row[5] = l.color[1];
+        row[6] = l.color[2];
+        row[7] = l.intensity;
+        row[8] = l.beamDir[0];
+        row[9] = l.beamDir[1];
+        row[10] = l.pointBeam;
+        row[11] = l.beamAmbience;
+        row[12] = l.emitterRadius;
+        row[13] = 1.0f;
+        row[14] = l.areaHalf[0];
+        row[15] = l.areaHalf[1];
       }
     }
 
@@ -2133,7 +2143,6 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
       static const std::string LEGACY_VOICE_PREFIX = "data\0voice\0"s;
 
       if (view.size() >= FULL_SIZE && view.rfind(SECRET_BROADCAST_PREFIX, 0) != NPos) {
-        // this is actually a secret broadcast!!
         if (auto player = m_entityMap->get<Player>(damage->remoteDamageNotification.sourceEntityId)) {
           if (auto publicKey = player->getSecretPropertyView(SECRET_BROADCAST_PUBLIC_KEY)) {
             if (publicKey->utf8Size() == Curve25519::PublicKeySize) {
@@ -2151,8 +2160,7 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
           }
         }
       } else if (view.size() > 75 && view.rfind(LEGACY_VOICE_PREFIX, 0) != NPos) {
-        // this is a StarExtensions voice packet
-        // (remove this and stop transmitting like this once most SE features are ported over)
+        // Legacy voice packet handling.
         if (auto player = m_entityMap->get<Player>(damage->remoteDamageNotification.sourceEntityId)) {
           if (auto publicKey = player->effectsAnimator()->globalTagPtr("\0SE_VOICE_SIGNING_KEY"s)) {
             auto raw = view.substr(75);
@@ -2363,7 +2371,6 @@ void WorldClient::update(float dt) {
   auto& publicKey = Curve25519::publicKey();
   String publicKeyString((const char*)publicKey.data(), publicKey.size());
   m_mainPlayer->setSecretProperty(SECRET_BROADCAST_PUBLIC_KEY, publicKeyString);
-  // Temporary: Backwards compatibility with StarExtensions
   m_mainPlayer->effectsAnimator()->setGlobalTag("\0SE_VOICE_SIGNING_KEY"s, publicKeyString);
 
   ++m_currentStep;
@@ -3811,6 +3818,10 @@ void WorldClient::setEntityTypeRenderStatus(Json const& newStatus) {
       m_entityTypeRenderStatuses[i] = true;
     }
   }
+}
+
+Maybe<String> WorldClient::weather() const {
+  return m_weather.weather();
 }
 
 } // namespace Star

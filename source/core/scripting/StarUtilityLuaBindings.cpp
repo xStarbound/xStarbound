@@ -131,7 +131,7 @@ LuaCallbacks LuaBindings::makeUtilityCallbacks() {
   // FezzedOne: This is called `jsonParse` in OpenStarbound, but I changed this to be more clearly named in xStarbound v2.5.
   callbacks.registerCallback("parseJsonFragment", [](String const& jsonStr) -> Json { return Json::parse(jsonStr); });
   callbacks.registerCallback("jsonParse", [](String const& jsonStr) -> Json { return Json::parse(jsonStr); });
-  // FezzedOne: For StarExtensions compatibility.
+  // FezzedOne: For legacy compatibility.
   callbacks.registerCallback("jsonFromString", [](String const& jsonStr) -> Json { return Json::parseJson(jsonStr); });
   callbacks.registerCallback("millisecondsSinceEpoch", []() -> int64_t { return Time::millisecondsSinceEpoch(); });
   callbacks.registerCallback("makeRandomSource", [](Maybe<uint64_t> seed) { return seed ? RandomSource(*seed) : RandomSource(); });

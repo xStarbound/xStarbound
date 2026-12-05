@@ -277,6 +277,8 @@ public:
   // used to notify the universe server that the celestial planet type has changed
   Maybe<pair<String, String>> pullNewPlanetType();
 
+  virtual Maybe<String> weather() const override;
+
   // From Mofurka.
   StringList weatherList() const;
   void setWeather(String const& weatherName, bool force);

@@ -482,6 +482,22 @@ namespace LuaBindings {
       }
     });
 
+    callbacks.registerCallback("weather", [world]() -> Maybe<String> {
+      if (auto serverWorld = as<WorldServer>(world)) {
+        return serverWorld->weather();
+      } else {
+        return as<WorldClient>(world)->weather();
+      }
+    });
+
+    callbacks.registerCallback("activeWeather", [world]() -> Maybe<String> {
+      if (auto serverWorld = as<WorldServer>(world)) {
+        return serverWorld->weather();
+      } else {
+        return as<WorldClient>(world)->weather();
+      }
+    });
+
     if (auto clientWorld = as<WorldClient>(world)) {
       callbacks.registerCallback("resendEntity", [clientWorld](EntityId entityId) {
         clientWorld->resendEntity(entityId);

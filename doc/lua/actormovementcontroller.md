@@ -25,7 +25,7 @@ See `movementcontroller.md` for documentation on the `mcontroller` table for bas
 
 #### `MovementParameters` mcontroller.parameters()
 
-> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound and StarExtensions, this callback is only available to non-actor movement controllers.**
+> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound, this callback is only available to non-actor movement controllers.**
 
 Returns a table containing the current movement parameters for the movement controller.
 
@@ -33,7 +33,7 @@ Returns a table containing the current movement parameters for the movement cont
 
 #### `void` mcontroller.applyParameters(`Json` parameters)
 
-> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound and StarExtensions, this callback is only available to non-actor movement controllers.**
+> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound, this callback is only available to non-actor movement controllers.**
 
 Applies the given parameters to the movement controller. The provided parameters are merged into the current movement parameters. Note that this only modifies parameters used by both actor and non-actor movement controllers; actor-specific parameters remain unmodified.
 
@@ -41,7 +41,7 @@ Applies the given parameters to the movement controller. The provided parameters
 
 #### `void` mcontroller.resetParameters()
 
-> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound and StarExtensions, this callback is only available to non-actor movement controllers.**
+> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound, this callback is only available to non-actor movement controllers.**
 
 Resets movement parameters to their original state. Note that this only resets parameters used by both actor and non-actor movement controllers; actor-specific parameters remain unmodified.
 
@@ -67,7 +67,7 @@ Returns the collision poly of the movement controller, in world coordinates. Inc
 
 #### `RectF` mcontroller.collisionBoundBox()
 
-> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound and StarExtensions, this callback is only available to non-actor movement controllers.**
+> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound, this callback is only available to non-actor movement controllers.**
 
 Returns a rect containing the entire collision poly of the movement controller, in world coordinates. Factors in rotation.
 
@@ -75,7 +75,7 @@ Returns a rect containing the entire collision poly of the movement controller, 
 
 #### `RectF` mcontroller.localBoundBox()
 
-> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound and StarExtensions, this callback is only available to non-actor movement controllers.**
+> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound, this callback is only available to non-actor movement controllers.**
 
 Returns a rect containing the entire collision of the movement controller, in local coordinates. Factors in rotation.
 

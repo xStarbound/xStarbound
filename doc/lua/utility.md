@@ -34,7 +34,7 @@ Returns a `String` representation of a new, randomly-created `Uuid`.
 
 #### `int64_t` sb.millisecondsSinceEpoch()
 
-> **Available only on xStarbound v4.8+ and OpenStarbound.**
+> **Available only on xStarbound v5.0+ and OpenStarbound.**
 
 Returns the current system wall-clock timestamp in milliseconds since the Unix epoch.
 
@@ -78,7 +78,7 @@ Returns a human-readable string representation of the specified JSON value. If `
 
 #### `Json` sb.jsonFromString(`String` jsonToParse)
 
-> **`sb.parseJson` is available on xStarbound and OpenStarbound, `sb.jsonParse` is available on xStarbound v4.8+ and OpenStarbound, `sb.jsonFromString` is available on xStarbound and StarExtensions, and `sb.parseJsonFragment` is xStarbound-only.**
+> **`sb.parseJson` is available on xStarbound, OpenStarbound and Asterbound, `sb.jsonParse` is available on xStarbound v5.0+, OpenStarbound and Asterbound, `sb.jsonFromString` is available on xStarbound, and `sb.parseJsonFragment` is xStarbound-only.**
 
 Attempts to parse the given text as JSON, returning a "JSONised" Lua value (with an appropriate metatable) that faithfully represents the parsed JSON text to any callbacks that accept JSON. If anything that isn't valid JSON is passed to any of these callbacks, an error will be thrown.
 

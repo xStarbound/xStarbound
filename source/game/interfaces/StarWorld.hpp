@@ -1,14 +1,14 @@
 #ifndef STAR_WORLD_HPP
 #define STAR_WORLD_HPP
 
-#include "StarTileEntity.hpp"
-#include "StarInteractionTypes.hpp"
 #include "StarCollisionBlock.hpp"
 #include "StarForceRegions.hpp"
-#include "StarWorldGeometry.hpp"
-#include "StarTileModification.hpp"
-#include "scripting/StarLuaRoot.hpp"
+#include "StarInteractionTypes.hpp"
 #include "StarRpcPromise.hpp"
+#include "StarTileEntity.hpp"
+#include "StarTileModification.hpp"
+#include "StarWorldGeometry.hpp"
+#include "scripting/StarLuaRoot.hpp"
 
 namespace Star {
 
@@ -149,6 +149,9 @@ public:
   // either be EntityId or a uniqueId.
   virtual RpcPromise<Json> sendEntityMessage(Variant<EntityId, String> const& entity, String const& message, JsonArray const& args = {}) = 0;
 
+  // Gets the world's current weather type.
+  virtual Maybe<String> weather() const = 0;
+
   // Helper non-virtual methods.
 
   bool isServer() const;
@@ -214,11 +217,11 @@ template <typename EntityT>
 List<shared_ptr<EntityT>> World::query(RectF const& boundBox, EntityFilterOf<EntityT> selector) const {
   List<shared_ptr<EntityT>> list;
   forEachEntity(boundBox, [&](EntityPtr const& entity) {
-      if (auto e = as<EntityT>(entity)) {
-        if (!selector || selector(e))
-          list.append(std::move(e));
-      }
-    });
+    if (auto e = as<EntityT>(entity)) {
+      if (!selector || selector(e))
+        list.append(std::move(e));
+    }
+  });
 
   return list;
 }
@@ -239,11 +242,11 @@ List<shared_ptr<EntityT>> World::lineQuery(
     Vec2F const& begin, Vec2F const& end, EntityFilterOf<EntityT> selector) const {
   List<shared_ptr<EntityT>> list;
   forEachEntityLine(begin, end, [&](EntityPtr entity) {
-      if (auto e = as<EntityT>(std::move(entity))) {
-        if (!selector || selector(e))
-          list.append(std::move(e));
-      }
-    });
+    if (auto e = as<EntityT>(std::move(entity))) {
+      if (!selector || selector(e))
+        list.append(std::move(e));
+    }
+  });
 
   return list;
 }
@@ -252,11 +255,11 @@ template <typename EntityT>
 List<shared_ptr<EntityT>> World::atTile(Vec2I const& pos) const {
   List<shared_ptr<EntityT>> list;
   forEachEntityAtTile(pos, [&](TileEntityPtr const& entity) {
-      if (auto e = as<EntityT>(entity))
-        list.append(std::move(e));
-    });
+    if (auto e = as<EntityT>(entity))
+      list.append(std::move(e));
+  });
   return list;
 }
-}
+} // namespace Star
 
 #endif

@@ -41,6 +41,8 @@ public:
 
   List<ProjectilePtr> pullNewProjectiles();
 
+  // FezzedOne: Needed for `world.weather` and `world.activeWeather`.
+  Maybe<String> weather() const;
   // From Mofurka.
   StringList weatherList() const;
   void setWeather(String const& weatherName, bool force);
@@ -99,6 +101,9 @@ public:
 
   List<Particle> pullNewParticles();
   StringList weatherTrackOptions() const;
+
+  // FezzedOne: Needed for `world.weather` and `world.activeWeather`.
+  Maybe<String> weather() const;
 
 private:
   void getNetStates();

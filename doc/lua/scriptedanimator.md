@@ -14,7 +14,7 @@ Returns a networked value set by the parent entity's master script.
 
 #### `String` animationConfig.animationState(`String` stateType)
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+ and OpenStarbound.**
 
 Returns the current state name for the specified animation state type.
 
@@ -22,7 +22,7 @@ Returns the current state name for the specified animation state type.
 
 #### `bool` animationConfig.hasTransformationGroup(`String` transformationGroup)
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+ and OpenStarbound.**
 
 Returns whether the animator contains the specified transformation group.
 
@@ -30,7 +30,7 @@ Returns whether the animator contains the specified transformation group.
 
 #### `bool` animationConfig.flipped()
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+ and OpenStarbound.**
 
 Returns whether the animator is currently flipped horizontally.
 
@@ -38,7 +38,7 @@ Returns whether the animator is currently flipped horizontally.
 
 #### `float` animationConfig.flippedRelativeCenterLine()
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+ and OpenStarbound.**
 
 Returns the animator's horizontal flip center line offset.
 

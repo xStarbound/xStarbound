@@ -35,7 +35,7 @@ The following `world` bindings are available in both client- and server-side scr
 
 #### `bool` world.isServer()
 
-> **Available on xStarbound v4.1.2+ and OpenStarbound.**
+> **Available on xStarbound v4.1.2+, Asterbound and OpenStarbound.**
 
 `world.isClient` returns whether this script is running on the client, while `world.isServer` returns the opposite — whether this script is running on the server.
 
@@ -415,7 +415,7 @@ Returns a list of the environmental status effects at the specified position.
 
 #### `List<String>` world.weatherStatusEffects(`Vec2F` position)
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
 
 Returns a list of active weather status effects affecting the specified position (empty if sheltered or no weather effects are active).
 
@@ -423,9 +423,17 @@ Returns a list of active weather status effects affecting the specified position
 
 #### `bool` world.exposedToWeather(`Vec2F` position)
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
 
 Returns `true` if the specified position is above ground, not submerged in liquid, and unobstructed from the sky along the current wind direction.
+
+---
+
+#### `Maybe<String>` world.activeWeather(`Vec2F` position)
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+Returns the current weather. This is `nil` if the weather pool on this world has no options. If an area has weather, it will always return the current weather. Note that `"clear"` is a valid weather type (unless an overhaul mod removes it), and usually equivalent to `nil` effects-wise.
 
 ---
 
@@ -439,7 +447,7 @@ Returns `true` if the specified position is below the world's surface level and 
 
 Returns `true` if the world is terrestrial and the specified position is within its surface layer, and `false` otherwise.
 
-> **Warning for non-xStarbound modders:** This callback causes an immediate segfault when invoked with a negative Y coordinate on OpenStarbound and stock Starbound. The bug has been fixed on xStarbound.
+> **Warning for non-xStarbound/Asterbound modders:** This callback causes an immediate segfault when invoked with a negative Y coordinate on OpenStarbound and stock Starbound. The bug has been fixed on xStarbound and Asterbound. If stock/OpenStarbound compatibility is important, ensure any position value passed to this callback has a non-negative Y coordinate (i.e., 0 or higher).
 
 ---
 
@@ -517,7 +525,7 @@ Returns a list of existing tiles within `radius` of the given position, on the s
 
 #### `List<Vec2I>` world.radialModQuery(`Vec2F` position, `float` radius, `String` layerName)
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+ and OpenStarbound.**
 
 Returns a list of tile coordinates within `radius` of the given position that have a material mod on the specified tile layer.
 
@@ -527,15 +535,15 @@ Returns a list of tile coordinates within `radius` of the given position that ha
 
 #### `bool` world.placeMaterial(`Vec2I` position, `String` layerName, `String` materialName, [`int` hueShift], [`bool` allowOverlap])
 
-> _`allowFreePlacement` is only available on xStarbound, and collision modifiers in layer names are only available on xStarbound and OpenStarbound. In-place tile replacement with this callback requires xStarbound v4.2+ on both the client and server._
+> _`allowFreePlacement` is only available on xStarbound, and collision modifiers in layer names are only available on xStarbound, Asterbound and OpenStarbound. In-place tile replacement with this callback requires xStarbound v4.2+ on both the client and server._
 
 Attempts to place the specified material in the specified position and layer. If `allowOverlap` is `true`, the material can be placed in a space occupied by mobile entities, otherwise such placement attempts will fail. If `allowFreePlacement` is `true`, the material does not need to be connected to any other tiles to be placed, _any_ material can be placed on either layer regardless of restrictions defined by its asset config, placed materials can overlap objects regardless of collision modifiers, and existing tiles can be replaced Terraria-style (retaining any anchored objects and matmods). Returns `true` if the placement succeeds or `false` otherwise.
 
 > **`allowFreePlacement` argument:** Client-side use of `allowFreePlacement` currently requires _both_ xClient _and_ xServer, or only xClient if you're in single-player. Server-side use of `allowDisconnected` only requires xServer.
 
-> **OpenStarbound tile replacement:** xStarbound does _not_ support OpenStarbound's tile replacement feature (either way around) due to incompatible netcode. Despite that, OpenStarbound clients on an xStarbound-hosted world with `"bypassBuildChecks"` enabled in its properties can still use OpenStarbound's tile replacement feature _almost_ as advertised (since OpenStarbound uses vanilla-compatible netcode on xStarbound servers). The «almost» is because the replaced tiles currently aren't dropped as items by xServer.
+> **OpenStarbound tile replacement:** xStarbound does _not_ support OpenStarbound's or Asterbound's tile replacement feature (either way around) due to incompatible netcode. Despite that, OpenStarbound/Asterbound clients on an xStarbound-hosted world with `"bypassBuildChecks"` enabled in its properties can still use OpenStarbound/Asterbound's tile replacement feature _almost_ as advertised (since OpenStarbound and Asterbound use vanilla-compatible netcode on xStarbound servers). The «almost» is because the replaced tiles currently aren't dropped as items by xServer.
 
-> **`layerName` argument:** On xStarbound and OpenStarbound, the `layerName` may optionally include any one of the following collision modifiers (e.g. `"foreground+none"`, `"background+block"`):
+> **`layerName` argument:** On xStarbound, Asterbound and OpenStarbound, the `layerName` may optionally include any one of the following collision modifiers (e.g. `"foreground+none"`, `"background+block"`):
 >
 > - `+none`: The tile is placed with no collision. Entities can move through the tile regardless of whether collision is active in their movement controllers, and objects can normally be placed in front of or behind the tile, depending on its layer. However, entities with active collision cannot stand on the tile, nor can objects be anchored to it.
 > - `+platform`: The tile is placed with platform collision. Entities can move through the tile regardless of whether collision is active in their movement controllers, but objects cannot normally be placed in front of or behind the tile. Entities with active collision can stand on the tile and objects can be anchored to it, provided there is enough space around the tile.
@@ -543,7 +551,7 @@ Attempts to place the specified material in the specified position and layer. If
 >
 > Collision modifiers affect only foreground tiles; background tiles always have no collision. To see what kind of tile collision a given foreground tile has, enable `/debug` and `/boxes`. If no collision modifier is specified, the default configured collision for the material type is used when placing foreground tiles; this is normally platform collision for platforms and block collision for other tiles.
 >
-> Collision modifiers are currently supported on xServer and OpenStarbound servers. StarExtensions collision modifiers are network-compatible with xServer v2.0.0+ (and OpenStarbound) servers, although StarExtensions provides no modified `world.placeMaterial` callback for this.
+> Collision modifiers are currently supported on xServer, Asterbound and OpenStarbound servers.
 
 > **Tip:** Use [xWEdit](https://github.com/FezzedOne/xWEdit) if you want WEdit support for all of xStarbound's added features in `placeMaterial`.
 
@@ -586,55 +594,55 @@ Queries for entities in a specified area of the world and returns a list of thei
 
 ---
 
-#### `List<EntityId>` world.monsterQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`Json` options])
+#### `List<EntityId>` world.monsterQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`LuaTable` options])
 
 Identical to `world.entityQuery`, but only considers monsters.
 
 ---
 
-#### `List<EntityId>` world.npcQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`Json` options])
+#### `List<EntityId>` world.npcQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`LuaTable` options])
 
 Identical to `world.entityQuery`, but only considers NPCs.
 
 ---
 
-#### `List<EntityId>` world.objectQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`Json` options])
+#### `List<EntityId>` world.objectQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`LuaTable` options])
 
 Similar to `world.entityQuery`, but only considers objects. Allows an additional option, **name**, which specifies a `String` object type name and will only return objects of that type.
 
 ---
 
-#### `List<EntityId>` world.itemDropQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`Json` options])
+#### `List<EntityId>` world.itemDropQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`LuaTable` options])
 
 Identical to `world.entityQuery`, but only considers item drops.
 
 ---
 
-#### `List<EntityId>` world.playerQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`Json` options])
+#### `List<EntityId>` world.playerQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`LuaTable` options])
 
 Identical to `world.entityQuery`, but only considers players.
 
 ---
 
-#### `List<EntityId>` world.loungeableQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`Json` options])
+#### `List<EntityId>` world.loungeableQuery(`Vec2F` position, `Variant<Vec2F, float` positionOrRadius, [`LuaTable` options])
 
 Similar to world.entityQuery but only considers loungeable entities. Allows an additional option, **orientation**, which specifies the `String` name of a loungeable orientation ("sit", "lay" or "stand") and only returns loungeable entities which use that orientation.
 
 ---
 
-#### `List<EntityId>` world.entityLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`Json` options])
+#### `List<EntityId>` world.entityLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`LuaTable` options])
 
 Similar to world.entityQuery but only returns entities that intersect the line between the specified positions.
 
 ---
 
-#### `List<EntityId>` world.objectLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`Json` options])
+#### `List<EntityId>` world.objectLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`LuaTable` options])
 
 Identical to world.entityLineQuery but only considers objects.
 
 ---
 
-#### `List<EntityId>` world.npcLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`Json` options])
+#### `List<EntityId>` world.npcLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`LuaTable` options])
 
 Identical to world.entityLineQuery but only considers NPCs.
 
@@ -642,7 +650,7 @@ Identical to world.entityLineQuery but only considers NPCs.
 
 #### `List<EntityId>` world.entities([`LuaTable` options])
 
-> **Only available on xStarbound v4.8+ and OpenStarbound.**
+> **Only available on xStarbound v5.0+ and OpenStarbound.**
 
 Queries all currently loaded entities in the world without requiring spatial bounds, supporting the same `options` table as `world.entityQuery` (`includedTypes`, `withoutEntityId`, `callScript`, `callScriptArgs`, `callScriptResult`, `boundMode`, `order`).
 
@@ -808,7 +816,7 @@ Returns the name of the item held in the specified hand of the specified player 
 
 #### `Maybe<Vec2F>` world.entityAimPosition(`EntityId` entityId)
 
-**Only available on xStarbound and OpenStarbound.**
+**Only available on xStarbound, Asterbound and OpenStarbound.**
 
 Returns the current aim position of this entity, or `nil` if the entity is not a player or NPC.
 
@@ -1152,7 +1160,7 @@ Returns the world's ID, a unique identifier for each world. No idea why this doe
 
 #### `Json` world.metadataPath(`String` jsonPath)
 
-> **Available only on xServer v3.5.1+. `world.metadataPath` is only available on xServer v4.0+.**
+> **Available only on xServer v3.5.1+. `world.metadataPath` is only available on xServer v4.0+. More limited functionality is available via `world.template` (which returns the data under the `"worldTemplate"` object shown below) on Asterbound and OpenStarbound. World size changes are currently only fully supported on xServer.**
 
 Returns the metadata for this world.
 
@@ -1162,7 +1170,7 @@ Returns the metadata for this world.
 
 #### `void` world.setMetadataPath(`String` jsonPath, `Json` value)
 
-> **Available only on xServer v3.5.1+. `world.setMetadataPath` is only available on xServer v4.0+.**
+> **Available only on xServer v3.5.1+. `world.setMetadataPath` is only available on xServer v4.0+. More limited functionality is available via `world.setTemplate` (which modifies the data under the `"worldTemplate"` object shown below) on Asterbound and OpenStarbound. World size changes are currently only fully supported on xServer.**
 
 Merges the given world metadata with the world's existing metadata using a JSON merge. For this callback, explicit `null`s (see `$docs/lua/lua.md`) will override existing non-`null` object values. Most modifications take effect immediately; however, certain modifications to the `"worldTemplate"` and `"centralStructure"` (particularly changes to the world's size) will not take effect until the world is fully unloaded and reloaded.
 
@@ -1368,17 +1376,17 @@ Here's an abridged sample metadata «descriptor» showing the more important and
 }
 ```
 
-> **Caution:** xStarbound will try to recover worlds if invalid values are specified, but even so, invalid values in the `"worldTemplate"` and `"centralStructure"` objects _may render the world file unloadable_! It's recommended to back up any important worlds before playing around with their metadata.
+> **Caution:** xServer will try to recover worlds if invalid values are specified, but even so, invalid values in the `"worldTemplate"` and `"centralStructure"` objects _may render the world file unloadable_! It's recommended to back up any important worlds before playing around with their metadata.
 
 > **Note:** Changing the `"worldTemplate"` → `"size"` value in a way that «truncates» parts of the existing world will retain the truncated chunks — they'll just be invisible. Although no data is technically lost, if the world file you're modifying is at all important to you, it is _highly recommended to back up the world before making any world size changes_.
 
-> **WARNING: Very small world widths — below about 1000 tiles — _CAN_ crash and softlock non-xClient clients on that world! Be careful with small world sizes if non-xClient clients are going to be allowed on the world!**
+> **WARNING: Very small world widths — below about 1000 tiles — _CAN_ crash and softlock non-xClient/Asterbound clients on that world! Be careful with small world sizes if non-xClient/Asterbound clients are going to be allowed on the world!**
 
 #### `Json` world.callScriptContext(`String` contextName, `String` functionName, [`Json...` args])
 
 #### [Legacy / Non-xStarbound] `LuaValue` world.callScriptContext(`String` contextName, `String` functionName, [`LuaValue...` args])
 
-> **Available only on xStarbound and OpenStarbound.**
+> **Available only on xStarbound, Asterbound and OpenStarbound.**
 
 Attempts to call the specified function (or callback) name in the specified world script context (on the same world as the context or entity calling this binding) with any specified arguments and returns the result of that call.
 
@@ -1391,6 +1399,8 @@ To message _other_ worlds, use `universe.sendWorldMessage` in a world context sc
 ---
 
 #### `Json` world.callCommandScript(`String` functionName, `Json...` args)
+
+> **Available only on xStarbound.**
 
 Attempts to call the specified function (or callback) name in the command processor / universe server script context with any specified arguments and returns the result of that call.
 
@@ -1815,7 +1825,7 @@ Clears and resets all client-side entity-specific rendering directives.
 
 #### `int64_t` world.latency()
 
-> **Available on xStarbound v4.1.1+, OpenStarbound v0.1.15+ and StarExtensions.**
+> **Available on xStarbound v4.1.1+, Asterbound, OpenStarbound v0.1.15+.**
 
 Returns the latency of the client's connection to the server in milliseconds.
 
@@ -1823,7 +1833,7 @@ Returns the latency of the client's connection to the server in milliseconds.
 
 #### `List<EntityId>` world.players()
 
-> **Available only on xStarbound and OpenStarbound.**
+> **Available only on xStarbound, Asterbound and OpenStarbound.**
 
 Returns a list of entity IDs for all player entities currently loaded/rendered by the client.
 
@@ -1831,7 +1841,7 @@ Returns a list of entity IDs for all player entities currently loaded/rendered b
 
 #### `List<EntityId>` world.ownPlayers()
 
-> **Available only on xStarbound.**
+> **Available only on xStarbound. The Asterbound equivalent is pulling entity IDs from `client.characters`, filtered for `inWorld` characters; see [Asterbound's documentation](https://github.com/ErodeesFleurs/Asterbound/blob/main/doc/lua/openstarbound/client.md).**
 
 Returns a list of entity IDs for all player entities currently mastered by the client (and loaded into the world).
 
@@ -1841,7 +1851,7 @@ Returns a list of entity IDs for all player entities currently mastered by the c
 
 #### `EntityId` world.mainPlayer()
 
-> **`world.primaryPlayer` is available only on xStarbound. `world.mainPlayer` is available on OpenStarbound and xStarbound v4.1.2+.**
+> **`world.primaryPlayer` is available only on xStarbound. `world.mainPlayer` is available on OpenStarbound, Asterbound, and xStarbound v4.1.2+.**
 
 Returns the entity ID of the client's primary player — i.e., the one to and from which client input and output are currently being passed.
 
@@ -1849,7 +1859,7 @@ Returns the entity ID of the client's primary player — i.e., the one to and fr
 
 #### `List<Uuid>` world.ownPlayerUuids()
 
-> **Available only on xStarbound.**
+> **Available only on xStarbound. The Asterbound equivalent is pulling UUIDs from `client.characters`, filtered for `inWorld` characters; see [Asterbound's documentation](https://github.com/ErodeesFleurs/Asterbound/blob/main/doc/lua/openstarbound/client.md).**
 
 Returns a list of UUIDs for all player entities currently mastered by the client. Includes players not currently loaded in the world (e.g., currently dead players).
 
@@ -1857,7 +1867,7 @@ Returns a list of UUIDs for all player entities currently mastered by the client
 
 #### `List<Uuid>` world.primaryPlayerUuid()
 
-> **Available only on xStarbound.**
+> **Available only on xStarbound. The Asterbound equivalent is iterating through `client.characters` for `controlled` and using that character's UUID; see [Asterbound's documentation](https://github.com/ErodeesFleurs/Asterbound/blob/main/doc/lua/openstarbound/client.md).**
 
 Returns the UUID of the client's primary player — i.e., the one to and from which client input and output are currently being passed.
 
@@ -1865,7 +1875,7 @@ Returns the UUID of the client's primary player — i.e., the one to and from wh
 
 #### `bool` world.swapPlayer(`Uuid` playerUuid)
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. The Asterbound equivalent is `client.replaceCharacter`.**
 
 Attempts to swap the primary player to the player with the specified UUID, as if `/swapuuid` had been used; does not log a chat message. Returns `true` if the swap was successful, or `false` otherwise. The actual swap does not happen until the next game tick.
 
@@ -1873,7 +1883,7 @@ Attempts to swap the primary player to the player with the specified UUID, as if
 
 #### `bool` world.addPlayer(`Uuid` playerUuid)
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. The Asterbound equivalent is `client.addCharacter`.**
 
 Attempts to add a secondary player with the specified UUID, as if `/adduuid` had been used; does not log a chat message. Returns `true` if the swap was successful, or `false` otherwise.
 
@@ -1881,7 +1891,7 @@ Attempts to add a secondary player with the specified UUID, as if `/adduuid` had
 
 #### `bool` world.removePlayer(`Uuid` playerUuid)
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. The Asterbound equivalent is `client.removeCharacter`.**
 
 Attempts to remove a secondary player with the specified UUID, as if `/removeuuid` had been used; does not log a chat message. Returns `true` if the swap was successful, or `false` otherwise.
 
@@ -1889,7 +1899,7 @@ Attempts to remove a secondary player with the specified UUID, as if `/removeuui
 
 #### `JsonObject` world.ownPlayerNames()
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. The Asterbound equivalent is pulling names from `client.characters`; see [Asterbound's documentation](https://github.com/ErodeesFleurs/Asterbound/blob/main/doc/lua/openstarbound/client.md).**
 
 Returns a map of player UUIDs to player names in the client's saves. Only saves that have been validated during pre-loading (and thus are successfully loadable) will be listed.
 
@@ -1897,7 +1907,7 @@ Returns a map of player UUIDs to player names in the client's saves. Only saves 
 
 #### `JsonObject` world.ownPlayerSaves()
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. On Asterbound, use `player.save` and, if needing to check multiple saves, entity messages or Lua smuggling.**
 
 Returns a map of player UUIDs to player save data objects (`JsonObject`) in the client's saves. Only saves that have been validated during pre-loading (and thus are successfully loadable) will be listed.
 
@@ -1907,7 +1917,7 @@ Returns a map of player UUIDs to player save data objects (`JsonObject`) in the 
 
 #### `Maybe<JsonObject>` world.ownPlayerSave(`Uuid` playerUuid)
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. On Asterbound, use `player.save` and, if needing to access the save data from a different player, entity messages or Lua smuggling.**
 
 Returns the player save data for the player with the specified UUID, or `nil` if the player save does not exist on the client or is invalid.
 
@@ -1917,7 +1927,7 @@ Returns the player save data for the player with the specified UUID, or `nil` if
 
 #### `Maybe<bool>` world.playerDead(`Uuid` playerUuid)
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. On Asterbound, invoke `client.characters` and check the `dead` parameter for a given character; see [Asterbound's documentation](https://github.com/ErodeesFleurs/Asterbound/blob/main/doc/lua/openstarbound/client.md).**
 
 Returns whether the player with the specified UUID is currently dead — `true` if dead, `false` if alive. A dead player will not respawn unless the current world allows for dead players to respawn or the dead player has `"alwaysRespawnOnWorld"` active.
 
@@ -1929,7 +1939,7 @@ Will return `nil` if the player doesn't exist, the player save failed validation
 
 #### `Maybe<bool>` world.playerLoaded(`Uuid` playerUuid)
 
-> **Available only on xStarbound v3.1+.**
+> **Available only on xStarbound v3.1+. On Asterbound, invoke `client.characters` and check the `inWorld` parameter for a given character; see [Asterbound's documentation](https://github.com/ErodeesFleurs/Asterbound/blob/main/doc/lua/openstarbound/client.md).**
 
 Returns whether the player with the specified UUID is currently loaded and active. Note that this callback will return `false` instead of throwing an error if the specified UUID is invalid.
 
@@ -1949,7 +1959,7 @@ This callback and its corollary `world.wire` / `world.addWire` are particularly 
 
 ## `Entity` userdata
 
-> **Available only on xStarbound v4.7+, OpenStarbound v0.1.15+ and oSBM.**
+> **Available only on xStarbound v4.7+, Asterbound, OpenStarbound v0.1.15+ and oSBM.**
 
 These objects may be returned by `world.entity` above. An `Entity` userdata object only needs to be acquired once per entity; it updates with the entity. It even continues to function after the entity is destroyed, keeping the entity in memory for as long as any reference to the associated userdata object is kept by any script context. As such, it is recommended to destroy references to entity userdata objects in your scripts after they are no longer needed. Some methods may throw errors if used on dead entities.
 
@@ -2066,7 +2076,7 @@ Returns data on the name tag of the entity, if the entity is able to have a name
 ```lua
 jobject{
   nametag = "Fezzy", -- The entity's current name tag.
-  displayed = "Fezzy", -- Same as `"nametag"` on xStarbound. Only here for OpenStarbound mod compatibility.
+  displayed = "Fezzy", -- Same as `"nametag"` on xStarbound. Only here for OpenStarbound/Asterbound mod compatibility.
   color = jarray{0, 255, 0}, -- The colour of the name tag. An array of either three (RGB) or four (RGBA) integers.
   origin = jarray{455.243, 123.4547}, -- The world position of the name tag.
   status = nil -- If the entity has any status text, is a string containing that text. Otherwise `nil`.
