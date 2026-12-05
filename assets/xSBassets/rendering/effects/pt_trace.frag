@@ -18,6 +18,7 @@ uniform float ptTranslucencyGlow;
 uniform float ptSoftShadowScale;
 uniform float ptWindowDiffusion;
 uniform int ptSimplifiedLighting;
+uniform int ptPreventOverlighting;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -57,9 +58,12 @@ void main() {
   //    Dynamic lights (flashlights, flickering torches, projectiles, particles) are traced live!
   // =========================================================================
   vec2 staticUv = clamp(gridPos / max(tileGridSize, vec2(1.0)), vec2(0.0), vec2(1.0));
-  vec3 directLight = texture(ptStaticDirect, staticUv).rgb;
+  vec3 staticDirect = texture(ptStaticDirect, staticUv).rgb;
+  vec3 dynSum = vec3(0.0);
+  vec3 dynMax = vec3(0.0);
   vec3 particleLight = vec3(0.0);
   int count = min(lightCount, 128);
+  bool preventOver = (ptPreventOverlighting != 0);
 
   if (ptSimplifiedLighting != 0 && count > 0) {
     int clusterIdx[5];
@@ -111,15 +115,20 @@ void main() {
       if (l.flags > 2.5) {
         particleLight = max(particleLight, contrib) + min(particleLight, contrib) * 0.25;
       } else {
-        directLight += contrib;
+        dynSum += contrib;
+        dynMax = max(dynMax, contrib);
       }
     }
 
+    vec3 dynLight = preventOver ? combineSoftMaxLight(dynMax, dynSum) : dynSum;
     // Composite secondary dynamic fill lights (slots 5..15) computed at tile-grid res in pt_direct (attachment 1).
     if (clusterIdx[4] >= 0) {
       vec2 fillUv = clamp(gridPos / max(ptDirectFillSize, vec2(1.0)), vec2(0.0), vec2(1.0));
-      directLight += texture(ptDirectFill, fillUv).rgb;
+      vec3 fillVal = texture(ptDirectFill, fillUv).rgb;
+      dynLight = preventOver ? blendAntiOverlight(dynLight, fillVal) : (dynLight + fillVal);
     }
+    dynSum = dynLight;
+    dynMax = dynLight;
   } else {
     for (int i = 0; i < count; ++i) {
       WorldLight l = fetchWorldLight(i);
@@ -158,11 +167,15 @@ void main() {
       if (l.flags > 2.5) {
         particleLight = max(particleLight, contrib) + min(particleLight, contrib) * 0.25;
       } else {
-        directLight += contrib;
+        dynSum += contrib;
+        dynMax = max(dynMax, contrib);
       }
     }
   }
-  directLight += particleLight;
+  vec3 dynResolved = preventOver ? combineSoftMaxLight(dynMax, dynSum) : dynSum;
+  vec3 directLight = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(staticDirect, dynResolved), particleLight)
+      : (staticDirect + dynResolved + particleLight);
 
   // =========================================================================
   // 2) DIFFUSED ANGLED SUNLIGHT / MOONLIGHT (Deterministic 3-Ray Soft Fan -> Zero Edge Flicker!)
@@ -339,7 +352,13 @@ void main() {
     indirectLight += internalScatter;
   }
 
-  vec3 totalLight = directLight + skyLight + indirectLight + localEmission;
+  vec3 baseDirect = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(directLight, skyLight), localEmission)
+      : (directLight + skyLight + localEmission);
+  float indirectScale = preventOver
+      ? (1.0 / (1.0 + max(baseDirect.r, max(baseDirect.g, baseDirect.b)) * 0.45))
+      : 1.0;
+  vec3 totalLight = baseDirect + indirectLight * indirectScale;
   // Store clean continuous optical occupancy only (no discontinuous albedo hash that triggers false disocclusion on pan!)
   float opticalSignature = selfOpt.a;
 

@@ -12,6 +12,7 @@ uniform float ptBounceIntensity;
 uniform float ptGiReach;
 uniform float ptShaftLength;
 uniform int ptSimplifiedLighting;
+uniform int ptPreventOverlighting;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -36,11 +37,15 @@ void main() {
 
   // 1) Cached static direct lights (1 bilinear fetch) + live dynamic lights with spectral DDA transmittance
   vec2 staticUv = clamp(gridPos / max(tileGridSize, vec2(1.0)), vec2(0.0), vec2(1.0));
-  vec3 direct = texture(ptStaticDirect, staticUv).rgb;
-  vec3 fillDirect = vec3(0.0);
+  vec3 staticDirect = texture(ptStaticDirect, staticUv).rgb;
+  vec3 dynSum = vec3(0.0);
+  vec3 dynMax = vec3(0.0);
+  vec3 fillSum = vec3(0.0);
+  vec3 fillMax = vec3(0.0);
   vec3 particleAccum = vec3(0.0);
   vec3 fillParticle = vec3(0.0);
   int count = min(lightCount, 128);
+  bool preventOver = (ptPreventOverlighting != 0);
 
   if (ptSimplifiedLighting != 0 && count > 0) {
     int clusterIdx[16];
@@ -75,9 +80,12 @@ void main() {
         if (slot >= 5)
           fillParticle = max(fillParticle, contrib) + min(fillParticle, contrib) * 0.25;
       } else {
-        direct += contrib;
-        if (slot >= 5)
-          fillDirect += contrib;
+        dynSum += contrib;
+        dynMax = max(dynMax, contrib);
+        if (slot >= 5) {
+          fillSum += contrib;
+          fillMax = max(fillMax, contrib);
+        }
       }
     }
   } else {
@@ -102,11 +110,20 @@ void main() {
       if (l.flags > 2.5) {
         particleAccum = max(particleAccum, contrib) + min(particleAccum, contrib) * 0.25;
       } else {
-        direct += contrib;
+        dynSum += contrib;
+        dynMax = max(dynMax, contrib);
       }
     }
   }
-  direct += particleAccum;
+
+  vec3 dynLight = preventOver ? combineSoftMaxLight(dynMax, dynSum) : dynSum;
+  vec3 fillDirect = preventOver ? combineSoftMaxLight(fillMax, fillSum) : fillSum;
+  vec3 direct = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(staticDirect, dynLight), particleAccum)
+      : (staticDirect + dynLight + particleAccum);
+  vec3 fillOut = preventOver
+      ? blendAntiOverlight(fillDirect, fillParticle)
+      : (fillDirect + fillParticle);
 
   // 2) Omnidirectional open-sky & diffusing window emitter injection + angled sunbeam
   //    Scale sky/shaft march reach with ptShaftLength so deeper shafts bounce GI throughout enclosures!
@@ -183,8 +200,14 @@ void main() {
   float airFeedback = clamp(ptBounceIntensity * mix(0.56, 0.72, reachNorm), 0.0, 0.84);
   float solidFeedback = clamp(ptBounceIntensity * 0.46, 0.0, 0.65);
   float feedbackGain = (selfOpt.a >= 0.70) ? solidFeedback : airFeedback;
-  vec3 totalRadiance = direct + sky + emit + multiBounce * feedbackGain;
+  vec3 baseDirect = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(direct, sky), emit)
+      : (direct + sky + emit);
+  float bounceAtten = preventOver
+      ? (1.0 / (1.0 + max(baseDirect.r, max(baseDirect.g, baseDirect.b)) * 0.40))
+      : 1.0;
+  vec3 totalRadiance = baseDirect + multiBounce * (feedbackGain * bounceAtten);
 
   outColor = vec4(clamp(totalRadiance, vec3(0.0), vec3(10.0)), 1.0);
-  outColor1 = vec4(clamp(fillDirect + fillParticle, vec3(0.0), vec3(10.0)), 1.0);
+  outColor1 = vec4(clamp(fillOut, vec3(0.0), vec3(10.0)), 1.0);
 }

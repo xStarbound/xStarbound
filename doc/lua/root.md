@@ -120,42 +120,32 @@ Returns the assets digest, a hash of all the loaded assets. This hash is used by
 
 #### `List<FilePath>` root.assetSources()
 
-> **Only available on xStarbound. The equivalent on StarExtensions and OpenStarbound is `root.assetSourcePaths` (not to be confused with the _functionally different_ xStarbound callback below!), which has an optional boolean parameter (that returns a metadata map) ignored by xStarbound.**
+> **Only available on xStarbound. On OpenStarbound, StarExtensions, and xStarbound v4.8+, `root.assetSourcePaths([withMetadata])` can be used cross-platform.**
 
 Returns a list of _filesystem paths_ for all loaded asset sources. If the game loads any assets created by preprocessor scripts, file paths to any asset sources that contained those scripts, with `::onLoad` (for any assets created by on-load scripts) or `::postLoad` (for any assets created by post-load scripts), will be added to this list.
 
 Analogous to `assets.sources`; see `$docs/lua/assets.md` for more details.
 
-**Note:** `root.assetSourcePaths` on StarExtensions and OpenStarbound has an optional boolean parameter which if `true`, returns a `JsonObject<Json>` where each key is the file path and each value is the metadata. To get metadata for a given asset source in xStarbound, use `root.assetSourceMetadata`. To emulate OpenStarbound's `root.assetSourcePaths` callback, add the following code to the beginning of any script expecting that callback or to a `require`'d script used by any such scripts:
+---
 
-```lua
-function assetSourcePaths(withMetadata)
-    if xsb then
-        if withMetadata then
-            local assetSources = root.assetSources()
-            local returnValue = jobject{}
-            for _, source in ipairs(assetSources) do
-                returnValue[source] = root.assetSourceMetadata(source)
-            end
-            return returnValue
-        else
-            return root.assetSources()
-        end
-    else
-        return root.assetSourcePaths(withMetadata)
-    end
-end
-```
+#### `Maybe<List<AssetPath<>>>` root.assetSourcePaths(`FilePath` sourcePath)
+
+#### `Variant<List<FilePath>, Map<FilePath, JsonObject>>` root.assetSourcePaths([`bool` withMetadata])
+
+> **The `FilePath` overload is xStarbound-only. Starting in xStarbound v4.8+, passing `nil` or a `bool` matches OpenStarbound's and StarExtensions' `root.assetSourcePaths(withMetadata)` behaviour.**
+
+- When passed a `FilePath` (`String`): returns a list of _asset paths_ for all asset files in the specified asset source (ignoring the metadata file), or `nil` if the source is not found.
+- When called with no argument or a `bool` (`withMetadata`): returns a list of all loaded asset source paths, or, if `withMetadata` is `true`, a table mapping each asset source path to its metadata `JsonObject`.
+
+Analogous to `assets.sourcePaths`; see `$docs/lua/assets.md` for more details.
 
 ---
 
-#### `List<AssetPath<>>` root.assetSourcePaths(`FilePath` sourcePath)
+#### `List<AssetPath<>>` root.assetsScan(`String` beginOrEnd, [`String` end])
 
-> **This functionality is only available on xStarbound. However, there is an identically named OpenStarbound/StarExtensions callback that is actually equivalent to xStarbound's `root.assetSources` above; consider an `if xsb then` check to prevent unexpected behaviour on OpenStarbound/StarExtensions.**
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
 
-Returns a list of _asset paths_ for all asset files in the specified asset source. Ignores the metadata file.
-
-Analogous to `assets.sourcePaths`; see `$docs/lua/assets.md` for more details.
+If both `beginOrEnd` and `end` are specified, returns a list of all loaded assets whose paths begin with `beginOrEnd` and end with `end`. If only `beginOrEnd` is specified, returns all assets whose paths end with `beginOrEnd`. Analogous to `assets.scan`.
 
 ---
 
@@ -708,6 +698,22 @@ Generates a biome with the specified name, seed, vertical midpoint and threat le
 
 ---
 
+#### `Json` root.biomeConfig(`String` biomeName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the raw biome configuration entry (`{ path = ..., name = ..., config = ... }`) for the specified biome type.
+
+---
+
+#### `Json` root.speciesConfig(`String` speciesName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the JSON configuration of the specified `.species` definition.
+
+---
+
 #### `String` root.hasTech(`String` techName)
 
 Returns `true` if a tech with the specified name exists or `false` otherwise.
@@ -742,6 +748,22 @@ Returns the path within assets from which the specified tree foliage type was lo
 
 ---
 
+#### `Json` root.treeStemConfig(`String` stemName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the configuration entry (`{ path = ..., config = ... }`) for the specified tree stem type.
+
+---
+
+#### `Json` root.treeFoliageConfig(`String` foliageName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the configuration entry (`{ path = ..., config = ... }`) for the specified tree foliage type.
+
+---
+
 #### `Collection` root.collection(`String` collectionName)
 
 Returns the metadata for the specified collection.
@@ -757,6 +779,14 @@ Returns a list of collectables for the specified collection.
 #### `String` root.elementalResistance(`String` elementalType)
 
 Returns the name of the stat used to calculate elemental resistance for the specified elemental type.
+
+---
+
+#### `String` root.elementalType(`String` damageKindName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the elemental type name associated with the specified damage kind.
 
 ---
 

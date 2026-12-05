@@ -37,6 +37,14 @@ Returns a `RectF` containing the entire collision of the movement controller, in
 
 ---
 
+#### `float` mcontroller.collisionArea()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the convex area of the movement controller's collision polygon.
+
+---
+
 #### `float` mcontroller.mass()
 
 Returns the configured mass of the movement controller.

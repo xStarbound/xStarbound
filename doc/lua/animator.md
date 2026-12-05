@@ -42,9 +42,25 @@ Sets a local animator tag. A part tag replaces any tag `<tagName>` with the spec
 
 ---
 
-#### `void` animator.setFlipped(`bool` flipped)
+#### `void` animator.setFlipped(`bool` flipped, [`float` relativeCenterLine])
 
-Sets whether the animator should be flipped horizontally.
+Sets whether the animator should be flipped horizontally (optionally around `relativeCenterLine`).
+
+---
+
+#### `bool` animator.flipped()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns whether the animator is currently flipped horizontally.
+
+---
+
+#### `float` animator.flippedRelativeCenterLine()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the animator's horizontal flip center line offset.
 
 ---
 
@@ -83,6 +99,14 @@ Translates the specified transformation group.
 #### `void` animator.rotateTransformationGroup(`String` transformationGroup, `float` rotation, [`Vec2F` rotationCenter])
 
 Rotates the specified transformation group by the specified angle in radians, optionally around the specified center point.
+
+---
+
+#### `void` animator.rotateDegreesTransformationGroup(`String` transformationGroup, `float` rotationDegrees, [`Vec2F` rotationCenter])
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Rotates the specified transformation group by the specified angle in degrees, optionally around the specified center point.
 
 ---
 

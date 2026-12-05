@@ -237,11 +237,12 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
         }
         return def;
       };
-      float sp[4] = {
+      float sp[5] = {
           paramFloat("ptSpectralDispersion", 1.0f),
           paramFloat("ptPenetrationScale", 1.0f),
           paramFloat("ptSoftShadowScale", 1.0f),
-          paramFloat("ptSimplifiedStaticLighting", 0.0f)
+          paramFloat("ptSimplifiedStaticLighting", 0.0f),
+          paramFloat("ptPreventOverlighting", 0.0f)
         };
       XXHash64 ph;
       ph.push((char const*)sp, sizeof(sp));

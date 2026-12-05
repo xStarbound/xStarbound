@@ -1,6 +1,6 @@
 # `sb` and `xsb`
 
-The `sb` table contains miscellaneous utility functions that don't directly relate to any assets or content of the game, while the `xsb` table contains a single callback for returning the running xStarbound version. Available in all script contexts.
+The `sb` table contains miscellaneous utility functions that don't directly relate to any assets or content of the game, while the `xsb` table contains callbacks for querying the running xStarbound version and engine capabilities. Available in all script contexts.
 
 ---
 
@@ -9,6 +9,14 @@ The `sb` table contains miscellaneous utility functions that don't directly rela
 > **This callback and the `xsb` table are available only on xStarbound, for obvious reasons.**
 
 Returns the currently running version of xStarbound. Returns xServer's version if running on xServer or xClient's version if running on xClient.
+
+---
+
+#### `bool` xsb.xShade()
+
+> **Only available on xStarbound v4.8+.**
+
+Returns `true`, indicating that xStarbound's modular world-space shader engine (xShade) is present.
 
 ---
 
@@ -21,6 +29,14 @@ Returns a randomized value with a normal distribution using the specified standa
 #### `String` sb.makeUuid()
 
 Returns a `String` representation of a new, randomly-created `Uuid`.
+
+---
+
+#### `int64_t` sb.millisecondsSinceEpoch()
+
+> **Available only on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the current system wall-clock timestamp in milliseconds since the Unix epoch.
 
 ---
 
@@ -56,15 +72,17 @@ Returns a human-readable string representation of the specified JSON value. If `
 
 #### `Json` sb.parseJson(`String` jsonToParse)
 
+#### `Json` sb.parseJsonFragment(`String` jsonToParse)
+
 #### `Json` sb.jsonParse(`String` jsonToParse)
 
 #### `Json` sb.jsonFromString(`String` jsonToParse)
 
-**`sb.jsonParse` is available on xStarbound and OpenStarbound, `sb.jsonFromString` is available on xStarbound and StarExtensions, and `sb.jsonParse` is xStarbound-only.**
+> **`sb.parseJson` is available on xStarbound and OpenStarbound, `sb.jsonParse` is available on xStarbound v4.8+ and OpenStarbound, `sb.jsonFromString` is available on xStarbound and StarExtensions, and `sb.parseJsonFragment` is xStarbound-only.**
 
 Attempts to parse the given text as JSON, returning a "JSONised" Lua value (with an appropriate metatable) that faithfully represents the parsed JSON text to any callbacks that accept JSON. If anything that isn't valid JSON is passed to any of these callbacks, an error will be thrown.
 
-`sb.jsonParse` accept any valid JSON value as a valid top-level value, while `sb.parseJson` and `sb.jsonFromString` accept only JSON arrays and objects as valid top-level values (as per the JSON standard).
+`sb.parseJsonFragment` and `sb.jsonParse` accept any valid JSON value as a valid top-level value, while `sb.parseJson` and `sb.jsonFromString` accept only JSON arrays and objects as valid top-level values (as per the JSON standard).
 
 ---
 

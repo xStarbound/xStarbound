@@ -413,6 +413,22 @@ Returns a list of the environmental status effects at the specified position.
 
 ---
 
+#### `List<String>` world.weatherStatusEffects(`Vec2F` position)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns a list of active weather status effects affecting the specified position (empty if sheltered or no weather effects are active).
+
+---
+
+#### `bool` world.exposedToWeather(`Vec2F` position)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns `true` if the specified position is above ground, not submerged in liquid, and unobstructed from the sky along the current wind direction.
+
+---
+
 #### `bool` world.underground(`Vec2F` position)
 
 Returns `true` if the specified position is below the world's surface level and `false` otherwise.
@@ -496,6 +512,14 @@ Identical to `world.damageTiles`, but applies to tiles in a circular radius arou
 #### `List<Vec2I>` world.radialTileQuery(`Vec2F` position, `float` radius, `String` layerName)
 
 Returns a list of existing tiles within `radius` of the given position, on the specified tile layer.
+
+---
+
+#### `List<Vec2I>` world.radialModQuery(`Vec2F` position, `float` radius, `String` layerName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns a list of tile coordinates within `radius` of the given position that have a material mod on the specified tile layer.
 
 ---
 
@@ -613,6 +637,14 @@ Identical to world.entityLineQuery but only considers objects.
 #### `List<EntityId>` world.npcLineQuery(`Vec2F` startPosition, `Vec2F` endPosition, [`Json` options])
 
 Identical to world.entityLineQuery but only considers NPCs.
+
+---
+
+#### `List<EntityId>` world.entities([`LuaTable` options])
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Queries all currently loaded entities in the world without requiring spatial bounds, supporting the same `options` table as `world.entityQuery` (`includedTypes`, `withoutEntityId`, `callScript`, `callScriptArgs`, `callScriptResult`, `boundMode`, `order`).
 
 ---
 

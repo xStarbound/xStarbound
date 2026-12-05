@@ -411,6 +411,14 @@ Sets the text on the OS clipboard. If successful, returns `nil`, but if there is
 
 ---
 
+#### `bool` clipboard.available()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns `true` if clipboard access is available in the current client context.
+
+---
+
 #### `Maybe<uint32_t>` input.bindDown(`String` category, `String` bindId)
 
 Returns whether the specified bind ID in the specified category has any of its binds initially pressed (but not held!) this tick. If so, the number of times any of the binds in question are pressed this tick is returned; otherwise, `nil` is returned.
@@ -614,6 +622,22 @@ jarray{
   }
 }
 ```
+
+---
+
+#### `Vec2F` input.mousePosition()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the current mouse cursor position in screen pixels (equivalent to `interface.cursorPosition()` for OpenStarbound compatibility).
+
+---
+
+#### `uint32_t` input.getTag(`String` tagName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the number of currently active keybinds carrying the specified tag (configured via `"tags"` in `.binds` files), or `0` if none are active.
 
 ---
 

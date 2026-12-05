@@ -1503,3 +1503,43 @@ Overrides the player's current render layer. If unspecified, clears this overrid
 The override set by this binding is reset every time the player is initialised (i.e., whenever the player is loaded into the game or warped anywhere). For persistence, consider using a player generic property or a cosmetic item with a `"renderLayer"` override.
 
 Render layer overrides (aside from lounging overrides) are only visible to clients running xStarbound v4.5.2+ or OpenStarbound v0.1.15+.
+
+---
+
+#### `LuaCallbacks` player.effectsAnimator()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns a table of `animator` callbacks (see `$docs/lua/animator.md`) bound to the player's effects `NetworkedAnimator` (equivalent to the `playerAnimator` table exposed in player script contexts).
+
+---
+
+#### `int` player.facingDirection()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the player humanoid's current visual facing direction (`1` for right, `-1` for left).
+
+---
+
+#### `String` player.currentState()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the player's current movement/action state name (e.g., `"idle"`, `"walk"`, `"run"`, `"jump"`, `"fall"`, `"swim"`, `"swimIdle"`, `"lounge"`, `"teleportIn"`, `"teleportOut"`, etc.).
+
+---
+
+#### `void` player.setCameraFocusEntity(`Maybe<EntityId>` entityId)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Focuses the player's camera on the specified entity, or resets camera focus back to the player when `nil` is passed.
+
+---
+
+#### `JsonArray` player.availableRecipes([`StringSet` filter])
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns a list of craftable recipe JSON objects matching the items and currencies currently available in the player's inventory, optionally filtered by recipe group names.

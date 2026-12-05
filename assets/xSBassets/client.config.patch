@@ -226,6 +226,12 @@
           "type" : "checkbox",
           "default" : 0,
           "effects" : ["pt_static"]
+        },
+        "ptPreventOverlighting" : {
+          "label" : "Prevent Overlighting",
+          "type" : "checkbox",
+          "default" : 0,
+          "effects" : ["pt_static", "pt_direct", "pt_trace"]
         }
       }
     }

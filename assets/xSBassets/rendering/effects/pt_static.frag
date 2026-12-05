@@ -9,6 +9,7 @@ uniform float ptSpectralDispersion;
 uniform float ptPenetrationScale;
 uniform float ptSoftShadowScale;
 uniform int ptSimplifiedStaticLighting;
+uniform int ptPreventOverlighting;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -43,7 +44,8 @@ void main() {
   bool inSolid = selfOpt.a >= 0.70;
   vec2 surfNormal = inSolid ? estimateSurfaceNormal(selfCell) : vec2(0.0, 1.0);
 
-  vec3 staticDirect = vec3(0.0);
+  vec3 staticSum = vec3(0.0);
+  vec3 staticMax = vec3(0.0);
   int count = min(staticLightCount, 192);
   bool simplifiedStatic = (ptSimplifiedStaticLighting != 0);
 
@@ -80,8 +82,14 @@ void main() {
       ndl = mix(0.80, 1.12, clamp(dot(surfNormal, lightDir) * 0.5 + 0.5, 0.0, 1.0));
     }
 
-    staticDirect += l.color * (atten * ndl) * trans;
+    vec3 contrib = l.color * (atten * ndl) * trans;
+    staticSum += contrib;
+    staticMax = max(staticMax, contrib);
   }
+
+  vec3 staticDirect = (ptPreventOverlighting != 0)
+      ? combineSoftMaxLight(staticMax, staticSum)
+      : staticSum;
 
   outColor = vec4(clamp(staticDirect, vec3(0.0), vec3(12.0)), 1.0);
 }

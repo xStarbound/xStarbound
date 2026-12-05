@@ -139,26 +139,34 @@ Returns the specified scriptable parameter for the specified shader effect. Arra
 
 ---
 
-#### `Json` renderer.setTexture(`String` effectName, `Variant<Image, String>` value)
+#### `void` renderer.setTexture(`String` textureName, `Variant<Image, String>` value)
 
-Sets the specified renderer texture to contain the specified image.
-
----
-
-#### `Json` renderer.setPostProcessLayerPasses(`String` layerName, `unsigned` passes)
-
-Sets the number of passes for the specified post-process layer. This requires the layer be named.
+Sets the specified renderer texture to contain the specified image (either an `Image` userdata or an asset path string).
 
 ---
 
-#### `Json` renderer.setGlobalParameter(`String` parameterName, `Json` value)
+#### `void` renderer.setPostProcessLayerPasses(`String` layerName, `unsigned` passes)
+
+Sets the number of passes for the specified post-process layer. This requires the layer to have a `"name"` key in `/client.config:postProcessLayers`.
+
+---
+
+#### `unsigned` renderer.framesSkipped()
+
+> **This binding is available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the number of frames skipped by the renderer since startup.
+
+---
+
+#### `void` renderer.setGlobalParameter(`String` parameterName, `Json` value)
 
 > **This binding is only available on xStarbound v4.8+.**
 
 Sets the specified scriptable global shader parameter to the provided value.
-This is accessed from the shader as a uniform and must be defined in the effect's configuration.
+Unlike `renderer.setEffectParameter`, global parameters are automatically uploaded to **any** shader that declares a matching uniform without needing to list the parameter in the effect's `effectParameters`.
 
-A valid effect parameter may be of any one of the following types, as configured in the `$assets/client.config`:
+A valid global parameter may be of any one of the following types:
 
 - A boolean value (`bool`).
 - A single 32-bit integer (`int` or `int32_t`).
@@ -175,7 +183,7 @@ Any value of a mismatched type is simply ignored.
 
 > **This binding is only available on xStarbound v4.8+.**
 
-Returns the specified scriptable global shader parameter. Arrays are returned as JSON arrays.
+Returns the specified scriptable global shader parameter, or `nil` if unset. Vector values are returned as JSON arrays.
 
 ---
 
@@ -183,9 +191,9 @@ Returns the specified scriptable global shader parameter. Arrays are returned as
 
 > **This binding is only available on xStarbound v4.8+.**
 
-Immediately reloads all shaders from assets without reloading anything else. Does not necessarily re-read changed shader configs or source files from the assets.
+Immediately reloads all renderer framebuffers, shader effects, and post-process layers from assets without reloading other game assets. Does not necessarily re-read changed shader configs or source files from disk if assets haven't been reloaded.
 
-If you want to reload shaders from the chat box (say, while debugging them) and re-read them from the assets, use `/reload` or `/hotreload`.
+If you want to reload shaders from the chat box (say, while debugging them) and re-read modified files from disk, use `/reload` or `/hotreload`.
 
 ---
 
@@ -193,11 +201,11 @@ If you want to reload shaders from the chat box (say, while debugging them) and 
 
 > **This binding is only available on xStarbound v4.8+.**
 
-Returns the current shader effect that is being used for rendering as this callback is invoked. Different effects are used at differing stages of the rendering process, and Starbound's interface is (by default) rendered with a different effect from what is used for rendering the world. For xShade's own built-in shaders.
+Returns the name of the shader effect currently bound for rendering (e.g., `"world"`, `"interface"`, or the name of an active post-process effect).
 
 ---
 
-#### `Vec2U` render.screenSize()
+#### `Vec2U` renderer.screenSize()
 
 > **This binding is only available on xStarbound v4.8+.**
 
