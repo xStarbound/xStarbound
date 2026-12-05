@@ -637,7 +637,7 @@ List<ChatReceivedMessage> UniverseClient::pullChatMessages() {
                           {"mode", MessageContextModeNames.getRight(pm.context.mode)},
                           {"channel", pm.context.channelName}}},
           {"connection", pm.fromConnection}, {"nick", pm.fromNick}, {"portrait", pm.portrait}, {"message", pm.text}};
-      // FezzedOne: For StarExtensions compatibility.
+      // FezzedOne: For legacy compatibility.
       Json seMessageJson = JsonObject{
           {"mode", MessageContextModeNames.getRight(pm.context.mode)},
           {"channel", pm.context.channelName},

@@ -62,6 +62,8 @@ public:
     String name;
     // The category this entry belongs to.
     BindCategory const* category;
+    // Associated string tags that become active when this bind is pressed.
+    StringList tags;
 
     // The default binds.
     List<Bind> defaultBinds;
@@ -171,6 +173,9 @@ public:
   bool               mouseHeld(MouseButton button);
   Maybe<List<Vec2I>> mouseUp  (MouseButton button);
 
+  Vec2F mousePosition() const;
+  unsigned getTag(String const& tagName) const;
+
   void resetBinds(String const& categoryId, String const& bindId);
   void setBinds(String const& categoryId, String const& bindId, Json const& binds);
   Json getDefaultBinds(String const& categoryId, String const& bindId); 
@@ -182,6 +187,7 @@ private:
   BindEntry& bindEntry(String const& categoryId, String const& bindId);
 
   InputState* bindStatePtr(String const& categoryId, String const& bindId);
+  InputState& addBindState(BindEntry const* bindEntry);
 
   static Input* s_singleton;
 
@@ -202,7 +208,9 @@ private:
   HashMap<ControllerButton, ControllerInputState> m_controllerStates;
   //Bind states
   HashMap<BindEntry const*, InputState> m_bindStates;
+  HashMap<String, unsigned> m_activeTags;
 
+  Vec2F m_mousePosition;
   KeyMod m_pressedMods;
   bool m_textInputActive;
 };

@@ -190,6 +190,13 @@ namespace LuaBindings {
       RectF region(radiusQuery->first - Vec2F::filled(radiusQuery->second),
           radiusQuery->first + Vec2F::filled(radiusQuery->second));
       entities = world->query<EntityT>(region, innerSelector);
+    } else {
+      world->forAllEntities([&](EntityPtr const& entity) {
+        if (auto typed = as<EntityT>(entity)) {
+          if (innerSelector(typed))
+            entities.append(std::move(typed));
+        }
+      });
     }
 
     if (order) {
@@ -472,6 +479,22 @@ namespace LuaBindings {
         return serverWorld->dungeonId(position);
       } else {
         return as<WorldClient>(world)->dungeonId(position);
+      }
+    });
+
+    callbacks.registerCallback("weather", [world]() -> Maybe<String> {
+      if (auto serverWorld = as<WorldServer>(world)) {
+        return serverWorld->weather();
+      } else {
+        return as<WorldClient>(world)->weather();
+      }
+    });
+
+    callbacks.registerCallback("activeWeather", [world]() -> Maybe<String> {
+      if (auto serverWorld = as<WorldServer>(world)) {
+        return serverWorld->weather();
+      } else {
+        return as<WorldClient>(world)->weather();
       }
     });
 
@@ -783,6 +806,12 @@ namespace LuaBindings {
           else
             return {};
         });
+    callbacks.registerCallback("entities", [world](LuaEngine& engine, Maybe<LuaTable> options) {
+      world.checkSmuggle();
+      if (!options)
+        options = engine.createTable();
+      return entityQueryImpl<Entity>(world.get(), engine, *options, {});
+    });
     callbacks.registerCallbackWithSignature<bool, int>("entityExists", LUA_BIND(WorldEntityCallbacks::entityExists, world, _1));
     callbacks.registerCallbackWithSignature<Maybe<EntityPtr>, EntityId>("entity", [world](EntityId const& entityId) -> Maybe<EntityPtr> {
       if (auto entity = world->entity(entityId))
@@ -901,6 +930,12 @@ namespace LuaBindings {
     callbacks.registerCallback("environmentStatusEffects", [world](Vec2F const& position) {
       return world->environmentStatusEffects(position);
     });
+    callbacks.registerCallback("weatherStatusEffects", [world](Vec2F const& position) {
+      return world->weatherStatusEffects(position);
+    });
+    callbacks.registerCallback("exposedToWeather", [world](Vec2F const& position) {
+      return world->exposedToWeather(position);
+    });
 
     callbacks.registerCallbackWithSignature<bool, List<Vec2I>, String, Vec2F, String, float, Maybe<unsigned>, Maybe<EntityId>>("damageTiles", LUA_BIND(WorldEnvironmentCallbacks::damageTiles, world, _1, _2, _3, _4, _5, _6, _7));
     callbacks.registerCallbackWithSignature<bool, Vec2F, float, String, Vec2F, String, float, Maybe<unsigned>, Maybe<EntityId>>("damageTileArea", LUA_BIND(WorldEnvironmentCallbacks::damageTileArea, world, _1, _2, _3, _4, _5, _6, _7, _8));
@@ -911,6 +946,12 @@ namespace LuaBindings {
       auto layer = TileLayerNames.getLeft(layerName);
       return tileAreaBrush(radius, center, false).filtered([&](Vec2I const& t) -> bool {
         return world->material(t, layer) != EmptyMaterialId;
+      });
+    });
+    callbacks.registerCallback("radialModQuery", [world](Vec2F center, float radius, String layerName) -> List<Vec2I> {
+      auto layer = TileLayerNames.getLeft(layerName);
+      return tileAreaBrush(radius, center, false).filtered([&](Vec2I const& t) -> bool {
+        return world->mod(t, layer) != NoModId;
       });
     });
   }

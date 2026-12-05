@@ -54,6 +54,7 @@ class SpeciesDefinition {
 public:
   SpeciesDefinition(Json const& config);
 
+  Json config() const { return m_config; }
   String kind() const;
   bool playerSelectable() const;
   SpeciesOption const& options() const;

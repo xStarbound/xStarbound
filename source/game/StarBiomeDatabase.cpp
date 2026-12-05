@@ -230,4 +230,15 @@ List<pair<ModId, float>> BiomeDatabase::readOres(Json const& oreDistribution, fl
   return ores;
 }
 
+Json BiomeDatabase::biomeConfig(String const& biomeName) const {
+  return m_biomes.get(biomeName).toJson();
+}
+
+Json BiomeDatabase::Config::toJson() const {
+  return JsonObject{
+      {"config", parameters},
+      {"name", name},
+      {"path", path}};
+}
+
 }

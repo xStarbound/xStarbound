@@ -16,7 +16,7 @@ Availability of player callbacks is as follows:
 
 As such, a modder on xStarbound may check for the existence of this table in scripts running on active items, status effects, etc., to determine whether the entity that is wielding the item, is affected by the status effect, etc., is a player.
 
-> **Primary and secondary players:** On xStarbound, player callbacks normally apply to the (parent) player on which the script is running. As an exception, player callbacks invoked in pane scripts always apply to the primary player, as that is the only player which is associated with the game interface. Use entity messages or global variables if you wish to communicate with or invoke anything on secondary players in a pane script.
+> **Primary and secondary players:** On xStarbound and Asterbound, player callbacks normally apply to the (parent) player on which the script is running. As an exception, player callbacks invoked in pane scripts always apply to the primary player, as that is the only player which is associated with the game interface. Use entity messages or global variables if you wish to communicate with or invoke anything on secondary players in a pane script.
 
 ---
 
@@ -24,13 +24,17 @@ As such, a modder on xStarbound may check for the existence of this table in scr
 
 #### `Json` player.getPlayerJson()
 
-Returns a JSON object containing the contents of the entire player file. May be converted to a string with `sb.printJson`.
+> **`player.save` is available only on xStarbound, Asterbound and OpenStarbound. `player.getPlayerJson` is xStarbound-only.**
+
+Returns a JSON object containing the contents of the entire player save file for this character. May be converted to a string with `sb.printJson`.
 
 ---
 
 #### `void` player.load()
 
-Loads a player from the specified JSON save. If any loading errors occur, the existing loaded player data is left unchanged. Note that this will _immediately_ replace any values in player script `storage` tables with the ones in the loaded save. To parse a string containing valid JSON, use `sb.parseJson`.
+> **Available only on xStarbound, Asterbound and OpenStarbound.**
+
+Loads a player from the specified JSON save data. If any loading errors occur, the existing loaded player data is left unchanged. Note that this will _immediately_ replace any values in player script `storage` tables with the ones in the loaded save. To parse a string containing valid JSON, use `sb.parseJson`.
 
 ---
 
@@ -305,18 +309,18 @@ Returns the contents of the specified equipment slot, or `nil` if the slot is em
 - `"chestCosmetic"`
 - `"legsCosmetic"`
 - `"backCosmetic"`
-- `"cosmetic1"` (xStarbound and OpenStarbound only; shows as _legs_ slot)
-- `"cosmetic2"` (xStarbound and OpenStarbound only; shows as _legs_ slot)
-- `"cosmetic3"` (xStarbound and OpenStarbound only; shows as _legs_ slot)
-- `"cosmetic4"` (xStarbound and OpenStarbound only; shows as _legs_ slot)
-- `"cosmetic5"` (xStarbound and OpenStarbound only; shows as _chest_ slot)
-- `"cosmetic6"` (xStarbound and OpenStarbound only; shows as _chest_ slot)
-- `"cosmetic7"` (xStarbound and OpenStarbound only; shows as _chest_ slot)
-- `"cosmetic8"` (xStarbound and OpenStarbound only; shows as _chest_ slot)
-- `"cosmetic9"` (xStarbound and OpenStarbound only; shows as _head_ slot)
-- `"cosmetic10"` (xStarbound and OpenStarbound only; shows as _head_ slot)
-- `"cosmetic11"` (xStarbound and OpenStarbound only; shows as _head_ slot)
-- `"cosmetic12"` (xStarbound and OpenStarbound only; shows as _head_ slot)
+- `"cosmetic1"` (xStarbound, Asterbound and OpenStarbound only; shows as _legs_ slot)
+- `"cosmetic2"` (xStarbound, Asterbound and OpenStarbound only; shows as _legs_ slot)
+- `"cosmetic3"` (xStarbound, Asterbound and OpenStarbound only; shows as _legs_ slot)
+- `"cosmetic4"` (xStarbound, Asterbound and OpenStarbound only; shows as _legs_ slot)
+- `"cosmetic5"` (xStarbound, Asterbound and OpenStarbound only; shows as _chest_ slot)
+- `"cosmetic6"` (xStarbound, Asterbound and OpenStarbound only; shows as _chest_ slot)
+- `"cosmetic7"` (xStarbound, Asterbound and OpenStarbound only; shows as _chest_ slot)
+- `"cosmetic8"` (xStarbound, Asterbound and OpenStarbound only; shows as _chest_ slot)
+- `"cosmetic9"` (xStarbound, Asterbound and OpenStarbound only; shows as _head_ slot)
+- `"cosmetic10"` (xStarbound, Asterbound and OpenStarbound only; shows as _head_ slot)
+- `"cosmetic11"` (xStarbound, Asterbound and OpenStarbound only; shows as _head_ slot)
+- `"cosmetic12"` (xStarbound, Asterbound and OpenStarbound only; shows as _head_ slot)
 - `"cosmetic13"` (xStarbound only; shows as _back_ slot)
 - `"cosmetic14"` (xStarbound only; shows as _back_ slot)
 - `"cosmetic15"` (xStarbound only; shows as _back_ slot)
@@ -700,7 +704,7 @@ Returns a list of names of the collectables the player has unlocked in the speci
 
 ## Identity callbacks
 
-The following callbacks can be used to get or alter the player's current humanoid identity. These are available on xStarbound, OpenStarbound and StarExtensions, but only xStarbound has the full complement described below.
+The following callbacks can be used to get or alter the player's current humanoid identity. These are available on xStarbound, Asterbound and OpenStarbound, but only xStarbound has the full complement described below. For Asterbound and OpenStarbound, see their respective documentation for their subsets of available identity callbacks.
 
 ---
 
@@ -859,7 +863,7 @@ This callback can be used to set visual identity overrides that don't show up wh
 
 ## xStarbound callbacks
 
-The following `player` callbacks are available on xStarbound but _not_ on stock Starbound. Many of these are available with StarExtensions or OpenStarbound.
+The following `player` callbacks are available on xStarbound but _not_ on stock Starbound. Many of these are available with Asterbound or OpenStarbound; see their respective documentation to check if a given callback is available on a given client.
 
 ---
 
@@ -881,13 +885,13 @@ Sets the player's difficulty mode. See above for valid `PlayerMode` values.
 
 #### `String` player.description()
 
-Returns the player's description. This description can be viewed by xClient, OpenStarbound and StarExtensions users using an inspection tool on the player, and may also be viewed with certain modded items. A new description won't get networked until the player warps or dies.
+Returns the player's description. This description can be viewed by xClient, Asterbound and OpenStarbound users using an inspection tool on the player, and may also be viewed with certain modded items. A new description won't get networked until the player warps or dies.
 
 ---
 
 #### `void` player.setDescription(`String` newMessage)
 
-Sets the player's description. This description can be viewed by xClient, OpenStarbound and StarExtensions users using an inspection tool on the player, and may also be viewed with certain modded items. A new description won't get networked until the player warps or dies.
+Sets the player's description. This description can be viewed by xClient, Asterbound and OpenStarbound users using an inspection tool on the player, and may also be viewed with certain modded items. A new description won't get networked until the player warps or dies.
 
 ---
 
@@ -1267,6 +1271,7 @@ An `InventorySlot` may be any of the following Lua values:
 - `"chestCosmetic"`: Chest vanity slot.
 - `"legsCosmetic"`: Legs vanity slot.
 - `"backCosmetic"`: Back vanity slot.
+- `"cosmetic<N>"`: Extended cosmetic slot, where `<N>` is any integer between 1 and 16. The first twelve slots are also present on OpenStarbound and Asterbound.
 - `{bag, slot}`: Inventory slot. `bag` is the `String` name of the inventory bag and `slot` is the `int` slot index (beginning at `0`, not `1`!).
 - `nil`: No inventory slot. For `player.actionBarSlotLink` and `player.setActionBarSlotLink`, this means an unlinked action bar slot.
 
@@ -1503,3 +1508,43 @@ Overrides the player's current render layer. If unspecified, clears this overrid
 The override set by this binding is reset every time the player is initialised (i.e., whenever the player is loaded into the game or warped anywhere). For persistence, consider using a player generic property or a cosmetic item with a `"renderLayer"` override.
 
 Render layer overrides (aside from lounging overrides) are only visible to clients running xStarbound v4.5.2+ or OpenStarbound v0.1.15+.
+
+---
+
+#### `LuaCallbacks` player.effectsAnimator()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns a table of `animator` callbacks (see `$docs/lua/animator.md`) bound to the player's effects `NetworkedAnimator` (equivalent to the `playerAnimator` table exposed in player script contexts).
+
+---
+
+#### `int` player.facingDirection()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the player humanoid's current visual facing direction (`1` for right, `-1` for left).
+
+---
+
+#### `String` player.currentState()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the player's current movement/action state name (e.g., `"idle"`, `"walk"`, `"run"`, `"jump"`, `"fall"`, `"swim"`, `"swimIdle"`, `"lounge"`, `"teleportIn"`, `"teleportOut"`, etc.).
+
+---
+
+#### `void` player.setCameraFocusEntity(`Maybe<EntityId>` entityId)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Focuses the player's camera on the specified entity, or resets camera focus back to the player when `nil` is passed.
+
+---
+
+#### `JsonArray` player.availableRecipes([`StringSet` filter])
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns a list of craftable recipe JSON objects matching the items and currencies currently available in the player's inventory, optionally filtered by recipe group names.

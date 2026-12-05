@@ -1,6 +1,6 @@
 # `interface`, `input`, `voice`, `chat`, `clipboard` and `camera`
 
-> **These callbacks are available only on xStarbound, OpenStarbound and StarExtensions.**
+> **These callbacks are available only on xStarbound, Asterbound and OpenStarbound.**
 
 The `interface`, `input`, `voice`, `chat`, `clipboard` and `camera` tables contain bindings that perform actions that relate to the client window, voice chat, game input/output handling and the world camera.
 
@@ -168,7 +168,7 @@ Converts the given _screen pixel coordinates_ to _world coordinates_. The origin
 
 #### `void` interface.overrideCameraPosition(`Vec2F` newPosition)
 
-> **Available only on xStarbound. StarExtensions has `camera.override` instead; [see its documentation](https://github.com/StarExtensions/StarExtensions/blob/main/LUA.md) for details.**
+> **Available only on xStarbound.**
 
 Overrides the current position of the "camera" for a single tick. Unlike `player.overrideCameraPosition` (see `player.md`), this override prevents the **Camera Look** key from being used and takes effect when called from a script running on a secondary player.
 
@@ -320,7 +320,7 @@ To actually _send_ messages, use `interface.doChat` (see above), `chat.command` 
 
 #### `void` chat.send(`String` text, `Maybe<String>` sendMode, `Maybe<bool>` addBubble, `Maybe<JsonObject>` metadata)
 
-> _Note:_ On OpenStarbound, if `addBubble` is `true`, a chat bubble is spawned even if the chat text begins with `/`. StarExtensions lacks the `addBubble` and `metadata` parameters, and always uses the game's default chat bubble spawning behaviour (not spawned if the chat text begins with `/`, not spawned otherwise).
+> _Note:_ On OpenStarbound and Asterbound, if `addBubble` is `true`, a chat bubble is spawned even if the chat text begins with `/`.
 
 > _Note:_ Sending, transporting and receiving chat metadata requires xStarbound v3.5.3+ on _both_ the sending and receiving clients _and_ on the server, _all_ running in xStarbound networking mode (not legacy mode!). Due to network compatibility issues, sending, transporting and receiving OpenStarbound v0.1.9+ chat metadata are _not_ supported by xStarbound! (An xStarbound server or host _must_ be running in legacy mode to accept connections from OpenStarbound clients without errors.)
 
@@ -335,7 +335,7 @@ Sends a chat message, _skipping_ client-side command processing. Arguments are a
 
 The message will be sent immediately regardless of whether the player is primary or secondary, but the chat bubble (if any) will always spawn above the _primary_ player.
 
-Identical in functionality to `player.sendChat` (see `player.md`), except that `sendMode` defaults to `"Broadcast"`. This `chat` callback was originally added for compatibility with StarExtensions mods.
+Identical in functionality to `player.sendChat` (see `player.md`), except that `sendMode` defaults to `"Broadcast"`. This `chat` callback was originally added for compatibility with legacy mods.
 
 ---
 
@@ -408,6 +408,14 @@ If the OS's clipboard has any text on it, returns the text. Otherwise returns `n
 Sets the text on the OS clipboard. If successful, returns `nil`, but if there is any error, returns a string describing the error.
 
 **Note:** On the Linux build, this callback won't set the clipboard text and will return an error if the text is too long; see `clipboard.hasText`.
+
+---
+
+#### `bool` clipboard.available()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns `true` if clipboard access is available in the current client context.
 
 ---
 
@@ -614,6 +622,22 @@ jarray{
   }
 }
 ```
+
+---
+
+#### `Vec2F` input.mousePosition()
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the current mouse cursor position in screen pixels (equivalent to `interface.cursorPosition()` for OpenStarbound compatibility).
+
+---
+
+#### `uint32_t` input.getTag(`String` tagName)
+
+> **Only available on xStarbound v4.8+ and OpenStarbound.**
+
+Returns the number of currently active keybinds carrying the specified tag (configured via `"tags"` in `.binds` files), or `0` if none are active.
 
 ---
 

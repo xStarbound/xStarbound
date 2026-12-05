@@ -5,6 +5,8 @@
 #include "StarLuaConverters.hpp"
 #include "StarPerlin.hpp"
 #include "StarRandom.hpp"
+#include "StarText.hpp"
+#include "StarTime.hpp"
 #include "StarUuid.hpp"
 #include "StarVersion.hpp"
 #include "StarXXHash.hpp"
@@ -121,13 +123,17 @@ LuaCallbacks LuaBindings::makeUtilityCallbacks() {
   callbacks.registerCallback("print", UtilityCallbacks::print);
   callbacks.registerCallback("interpolateSinEase", UtilityCallbacks::interpolateSinEase);
   callbacks.registerCallback("replaceTags", UtilityCallbacks::replaceTags);
+  callbacks.registerCallback("stripEscapeCodes", [](String const& text) { return Text::stripEscapeCodes(text); });
   callbacks.registerCallback("jsonMerge", [](Json const& a, Json const& b) { return jsonMerge(a, b); });
+  callbacks.registerCallback("jsonEqual", [](Json const& a, Json const& b) { return a == b; });
   callbacks.registerCallback("jsonQuery", [](Json const& json, String const& path, Json const& def) { return json.query(path, def); });
   callbacks.registerCallback("parseJson", [](String const& jsonStr) -> Json { return Json::parseJson(jsonStr); });
   // FezzedOne: This is called `jsonParse` in OpenStarbound, but I changed this to be more clearly named in xStarbound v2.5.
   callbacks.registerCallback("parseJsonFragment", [](String const& jsonStr) -> Json { return Json::parse(jsonStr); });
-  // FezzedOne: For StarExtensions compatibility.
+  callbacks.registerCallback("jsonParse", [](String const& jsonStr) -> Json { return Json::parse(jsonStr); });
+  // FezzedOne: For legacy compatibility.
   callbacks.registerCallback("jsonFromString", [](String const& jsonStr) -> Json { return Json::parseJson(jsonStr); });
+  callbacks.registerCallback("millisecondsSinceEpoch", []() -> int64_t { return Time::millisecondsSinceEpoch(); });
   callbacks.registerCallback("makeRandomSource", [](Maybe<uint64_t> seed) { return seed ? RandomSource(*seed) : RandomSource(); });
   callbacks.registerCallback("makePerlinSource", [](Json const& config) { return PerlinF(config); });
 

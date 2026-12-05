@@ -1,9 +1,9 @@
 #include "StarInterfaceLuaBindings.hpp"
 #include "StarAssets.hpp"
-#include "StarImageLuaBindings.hpp"
 #include "StarChat.hpp"
 #include "StarChatTypes.hpp"
 #include "StarGuiContext.hpp"
+#include "StarImageLuaBindings.hpp"
 #include "StarJson.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarLuaGameConverters.hpp"
@@ -30,7 +30,7 @@ LuaCallbacks LuaBindings::makeChatCallbacks(MainInterface* mainInterfacePtr, boo
     mainInterface->universeClient()->sendChat(text, sendModeStr, !addBubbleBool, metadata);
   });
 
-  // FezzedOne: For compatibility with the StarExtensions callback of the same name.
+  // FezzedOne: For compatibility with a certain legacy callback of the same name.
   callbacks.registerCallback("parseArguments", [mainInterface](String const& argumentString) -> Json {
     ShellParser parser;
     return jsonFromStringList(parser.tokenizeToStringList(argumentString));
@@ -138,6 +138,9 @@ LuaCallbacks LuaBindings::makeClipboardCallbacks(MainInterface* mainInterfacePtr
   });
   callbacks.registerCallback("setText", [mainInterface](String text) -> Maybe<String> {
     return GuiContext::singleton().maybeSetClipboard(std::move(text));
+  });
+  callbacks.registerCallback("available", []() -> bool {
+    return true;
   });
 
   return callbacks;

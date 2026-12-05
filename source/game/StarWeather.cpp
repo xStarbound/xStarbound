@@ -139,6 +139,13 @@ StringList ServerWeather::weatherList() const {
   return weatherList;
 }
 
+Maybe<String> ServerWeather::weather() const {
+  if (m_currentWeatherIndex == NPos)
+    return Maybe<String>{};
+  else
+    return m_currentWeatherIndex < m_weatherPool.size() ? m_weatherPool.item(m_currentWeatherIndex) : Maybe<String>{};
+}
+
 void ServerWeather::setWeather(String const& weatherName, bool force) {
   size_t index = NPos;
   for (size_t i = 0; i < m_weatherPool.size(); ++i) {
@@ -408,6 +415,13 @@ void ClientWeather::spawnWeatherParticles(RectF newClientRegion, float dt) {
   }
 
   m_lastParticleVisibleRegion = newClientRegion;
+}
+
+Maybe<String> ClientWeather::weather() const {
+  if (m_currentWeatherIndex == NPos)
+    return Maybe<String>{};
+  else
+    return m_currentWeatherIndex < m_weatherPool.size() ? m_weatherPool.item(m_currentWeatherIndex) : Maybe<String>{};
 }
 
 } // namespace Star

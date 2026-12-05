@@ -173,6 +173,33 @@ If `require` is used in a preprocessor script, it can only load scripts that wer
 
 The only difference from the standard `coroutine.resume` is that the Starbound version logs a more useful traceback by default when an error occurs.
 
+## Cross-fork Lua compatibility
+
+Retail Starbound uses Lua 5.3.1. However, Starbound forks like xStarbound use different Lua versions:
+
+**OpenStarbound:** Uses Lua 5.3.6. No syntax changes are required by OpenStarbound's up-patched Lua 5.3.6.
+
+**xStarbound:** xStarbound's Pluto, based on Lua 5.4.6 with some non-syntactic Lua 5.5 features, is compatible with almost all Lua 5.3.x scripts out of the box, barring a few exceptions. xStarbound's Lua-5.4.6-based Pluto imposes a few restrictions on cross-fork-compatible Lua syntax:
+
+- Number literals that aren't separated by whitespace from a subsequent keyword (such as `do` or `then`) or variable name are valid under Lua 5.3.x, but result in a syntax error on xStarbound's Pluto / Lua 5.4.6. E.g., `10then` is an error; replace this with `10 then`. Avoiding typos like this is good Lua scripting hygiene anyway; xSBCompat provides compatibility patches for a very few mods that have these sorts of typos.
+- xStarbound and Asterbound's `math.randomseed` only accepts integers. `math.tointeger` is available on Lua 5.3.x, so for cross-fork compatibility, use that function to coerce floating-point (or potentially floating-point) seed values into integers.
+
+**Asterbound:** Asterbound's Lua 5.5.1 imposes a few additional restrictions on cross-fork-compatible Lua syntax:
+
+- `for` loop variables are no longer mutable under Lua 5.5.1; mutating them results in an error. To prevent Lua 5.5.1 compatibility issues on Asterbound, if you _must_ mutate a `for` loop variable, declare a shadow copy right before the loop, assign the loop variable's value to the copy, and mutate the copy instead of the loop variable. E.g., change `for i = 1, 20 do if cond() then i = foo end; bar(i) end` to `for i = 1, 20 do local i_ = i; if cond() then i_ = foo end; bar(i) end`. If you were relying on loop variable mutation to skip iterations, rewrite your code to use a `while` loop (and maybe `next`) instead. Asterbound has already had to include compatibility patches for multiple mods that ran afoul of this Lua 5.5.1 change.
+- `global` is a reserved keyword under Lua 5.5.1. For cross-fork compatibility, avoid using `global` as a variable name.
+
+**Cross-fork-compatible Pluto syntax/library additions:** The following Pluto syntax and library functions are cross-compatible with OpenStarbound and Asterbound:
+
+- Some compound assignment operators: `+=`, `-=`, `*=`, `%=`, `/=`, `//=`, `..=`, `<<=`, `>>=`, `&=`, `|=`. However, `~=` (compound bitwise XOR), `^=` (compound exponientation) and `??=` (nil-coalescing) are not supported by OpenStarbound or Asterbound.
+- Some safe navigation syntax: `?.` (for safe table key accesses) and `?[` (also for safe table key accesses). However, Pluto's `?:` (for method accesses) and `?(` (for function calls) are not supported by OpenStarbound or Asterbound.
+- `math.round`.
+
+**OpenStarbound/Asterbound Lua syntax/library additions:** The following Lua syntax and library functions are available on OpenStarbound and Asterbound, but not on xStarbound's Pluto:
+
+- `math.copysign`. For cross-fork compatibility, use `y < 0 and -math.abs(x) or math.abs(x)` instead of `math.copysign(x, y)`.
+- `defer`. For cross-fork compatibility, move your deferred code to the end of the appropriate code block or function, currying return values until after the deferred code if needed (other code can't run after `return` in a block).
+
 ## `"safeScripts"`
 
 > **NOTICE: Support for unsafe legacy shared Lua states on xStarbound with `"safeScripts"` disabled has been deprecated in xStarbound v3.5. See _Function calls and data transfer across Lua/Pluto contexts_ below for more.**
@@ -217,13 +244,13 @@ The following callbacks are available in all xStarbound Lua contexts:
 
 If an empty table or nothing is specified, creates an empty table set up to be recognised by the engine as a JSON array. If an existing, non-empty table is specified, the table is modified in place to be recognised by the engine as a JSON array, if possible (i.e., if the table contains only integer keys).
 
-**Note:** In stock Starbound and StarExtensions, `jarray` cannot take any arguments.
+**Note:** On retail Starbound, `jarray` cannot take any arguments.
 
 #### `JsonObject` jobject([`LuaTable` object])
 
 If an empty table or nothing is specified, creates an empty table set up to be recognised by the engine as a JSON object. If an existing, non-empty table is specified, the table is modified in place to be recognised by the engine as a JSON object, if possible (i.e., if the table contains only string or number keys, which are converted to strings using `fmt`).
 
-**Note:** In stock Starbound and StarExtensions, `jarray` cannot take any arguments.
+**Note:** On retail Starbound, `jarray` cannot take any arguments.
 
 #### `size_t` jsize(`Variant<LuaTable, JsonArray, JsonObject>` arrayOrObject)
 
@@ -239,7 +266,7 @@ Resizes a Lua table (usually a JSON array) so that it contains a given number of
 
 ### Assigning and removing `null` values in `JsonObject` and `JsonArray` tables
 
-To assign a JSON `null` value on xStarbound, simply assign `null` or `json.null` instead of `nil`. However, if you want to ensure your mod is compatible with stock Starbound, StarExtensions, OpenStarbound, etc., read on.
+To assign a JSON `null` value on xStarbound, simply assign `null` or `json.null` instead of `nil`. However, if you want to ensure your mod is compatible with stock Starbound, Asterbound, OpenStarbound, etc., read on.
 
 - To _assign_ a `null` value to a nonexistent key in an encoded JSON array or object, simply assign `nil` _once_ to the new key _after_ setting or creating the table (i.e., not within braces). If the key _is_ already assigned to a non-`nil` value, assign `nil` to it _twice_. Just to be safe, you can always double-assign any key you want to be explicitly `null` — it won't unassign the `nil` by accident.
 - To _remove_ a key with an explicit `null`, either use `jremove` or assign a non-`nil` value to the key and then reassign `nil` to it.
@@ -285,23 +312,23 @@ array[4] = nil -- Assigns `nil` to the fourth element. Array is now `[null, null
 >
 > _Character swapping:_ Mods that require «Lua smuggling» may have glitches after swapping, adding or removing player characters on xClient; if a `/swap`, `/add` or `/remove` command causes issues with your «smuggling»-dependent mods, avoid using those commands and go back to the main menu when you want to switch characters.
 
-> **WARNING FOR NON-XSTARBOUND CLIENTS AND SERVERS:** While xStarbound v4.5+ makes sharing references to Lua bindings between contexts (often called «Lua smuggling») memory-safe, on stock Starbound, StarExtensions, OpenStarbound and the like, **be careful about sharing references to engine callbacks or methods via `shared` or any metatable/table hacks, as calling them _WILL_ cause segfaults («access violations» on Windows)!** When in doubt, use message handlers or check your Lua binding references.
+> **WARNING FOR NON-XSTARBOUND/ASTERBOUND CLIENTS AND SERVERS:** While xStarbound v4.5+ and Asterbound make sharing references to Lua bindings between contexts (often called «Lua smuggling») memory-safe, on retail Starbound, OpenStarbound and the like, **be careful about sharing references to engine callbacks or methods via `shared` or any metatable/table hacks, as calling them _WILL_ cause segfaults («access violations» on Windows)!** When in doubt, use message handlers or check your Lua binding references.
 
 There are five main ways to share data and make calls across Lua contexts on xStarbound:
 
-- `world.sendEntityMessage`, `universe.sendWorldMessage` and appropriate message handlers allow JSON values to be shared and function/callback calls to be made across contexts and even across world threads. In addition to all the script contexts that can have message handlers in stock Starbound, OpenStarbound, etc., xStarbound supports setting message handlers in pane and universe client scripts as of v3.4.5.1+.
+- `world.sendEntityMessage`, `universe.sendWorldMessage` and appropriate message handlers allow JSON values to be shared and function/callback calls to be made across contexts and even across world threads. In addition to all the script contexts that can have message handlers in retail Starbound, OpenStarbound, Asterbound, etc., xStarbound supports setting message handlers in pane and universe client scripts as of v3.4.5.1+.
 - `world.getGlobal`, `world.getGlobals`, `world.setGlobal` and `world.setGlobals` allow JSON values to be shared across contexts that have access to `world`. Only available on xStarbound.
   - Client-side, there is only a single world globals table that only gets cleared upon disconnection, exiting the client or returning to the main menu.
   - Server-side, each world has its own globals table that gets cleared when the world is unloaded.
 - The `shared` table is available in all Lua contexts for sharing Lua values across contexts in the same Lua state. _On xStarbound v4.5+ with `"legacySmuggling"` enabled, Lua bindings shared in this table are internally checked for «overleasing»; a Lua dereference error is thrown if an overleased Lua binding is called. If `"legacySmuggling"` is disabled, this table is not very useful. On non-xStarbound clients and servers, this is potentially unsafe — calling «overleased» shared Lua bindings, or code containing calls to them, will cause segfaults!_
 - JSON-serialisable values — or on xStarbound with `"legacySmuggling"` enabled or on non-xStarbound servers and clients, Lua values — can be shared across contexts, and function/callback calls can be made across contexts, with `world.callScriptedEntity`, `world.callScriptContext`, `activeItem.callOtherHandScript` and the `callScriptArgs` argument to `world.entityQuery`. JSON sanitisation is enforced on all values shared this way on xStarbound. _On non-xStarbound clients and servers, sharing Lua values this way is potentially unsafe, like `shared`!_
 - On xStarbound server-side, JSON-serialisable values can be shared across world threads and saved persistently in `$storage/universe/server.dat` via `universe.getServerData`, `universe.setServerData`, `universe.getServerDataPath` and `universe.setServerDataPath`.
-- xStarbound v4.6+ and OpenStarbound v0.1.16+ have a mod data storage API (see _Mod storage_ under `root.md`), which allows JSON-serialisable data to be shared and stored by mods in readable JSON files under `$storage/modstorage/`. Notably, this allows data to be synchronously transferred between client- and server-side scripts without the need for entity messages as long as the client is in single-player or is acting as a P2P host.
+- xStarbound v4.6+, Asterbound and OpenStarbound v0.1.16+ have a mod data storage API (see _Mod storage_ under `root.md`), which allows JSON-serialisable data to be shared and stored by mods in readable JSON files under `$storage/modstorage/`. Notably, this allows data to be synchronously transferred between client- and server-side scripts without the need for entity messages as long as the client is in single-player or is acting as a P2P host.
 
 Two other ways of sharing data and making calls across Lua contexts exist on xStarbound when `"legacySmuggling"` is enabled in its config and on non-xStarbound clients and servers:
 
-- Values stored in Lua/Pluto base library tables (`math`, `os`, `table`, `json`, etc.) are shared across contexts, just as for `shared`. (The metatables of these tables are inaccessible though.) _xStarbound v4.5+ internally checks smuggled references to prevent crashes, throwing a catchable Lua dereference error instead. On non-xStarbound clients and servers, this is unsafe, like `shared`!_
-- The "type metatables" shared across all values of each Lua type, other than tables and "full" userdata objects (not light userdata), are shared across contexts. _xStarbound v4.5+ internally checks smuggled references to prevent crashes, throwing a catchable Lua dereference error instead. On non-xStarbound clients and servers, this is unsafe, like `shared`!_
+- Values stored in Lua/Pluto base library tables (`math`, `os`, `table`, `json`, etc.) are shared across contexts, just as for `shared`. (The metatables of these tables are inaccessible though.) _xStarbound v4.5+ and Asterbound internally check smuggled references to prevent crashes, throwing a catchable Lua dereference error (or similar) instead. On non-xStarbound/Asterbound clients and servers, this is unsafe, like `shared`!_
+- The "type metatables" shared across all values of each Lua type, other than tables and "full" userdata objects (not light userdata), are shared across contexts. _xStarbound v4.5+ and Asterbound internally check smuggled references to prevent crashes, throwing a catchable Lua dereference error (or similar) instead. On non-xStarbound/Asterbound clients and servers, this is unsafe, like `shared`!_
 
 Lua values cannot be shared across Lua states. On xStarbound with `"legacySmuggling"` _disabled_, _all_ Lua contexts are run in fully isolated Lua/Pluto states, with the following safe exceptions:
 
@@ -311,20 +338,20 @@ Lua values cannot be shared across Lua states. On xStarbound with `"legacySmuggl
 - Item creation and ageing scripts share their state with each other, but augment scripts are isolated from each other.
 - All server command processor scripts share the same state with each other.
 
-However, on xStarbound v4.5+ with `"legacySmuggling"` enabled, stock Starbound, OpenStarbound, _et al._, Lua states are only weakly separated as follows (non-xStarbound entries apply only to non-xStarbound clients and servers):
+However, on xStarbound v4.5+ with `"legacySmuggling"` enabled, Asterbound (for compatibility), stock Starbound, OpenStarbound, _et al._, Lua states are only weakly separated as follows (non-xStarbound entries apply only to non-xStarbound clients and servers):
 
 - Most client-side scripts for players, monsters, panes, etc., share the same state with each other. The exceptions are noted below.
 - Client-side universe scripts share their state with each other, but _not_ with other client-side scripts.
 - All server-side scripts running on a given world share the same state for that world, but not with any other worlds. This is due to worlds being multithreaded on the server. For communication between worlds, use `message.setHandler` and `universe.sendWorldMessage` in a world server script (see `message.md` and `universeserver.md`).
 - All server command processor scripts share the same state with each other, but not with any worlds. Again, it's due to multithreading. For communication with worlds, use `message.setHandler` and `universe.sendWorldMessage` (see `message.md` and `universeserver.md`).
 - **[Non-xStarbound]** Augment, item creation and versioning scripts running on the same client or server share their state with each other, but not with any other scripts.
-- **[Non-xStarbound]** Asset preprocessor and patch scripts share their state with all other such scripts on the same asset load or reload, whether on the server or client; state is _not_ shared across asset reloads.
+- **[Non-xStarbound]** Asset preprocessor and patch scripts share their state with all other such scripts on the same asset load or reload, whether on the server or client; state is _not_ shared across asset reloads. On xStarbound, only asset preprocessor scripts share state with each other over the duration of an asset load or reload.
 - Client-side statistics scripts share their state with each other, but not with any other client-side scripts.
 - The **Mod Binds** and **Voice Options** dialogues have their own states which they _don't_ share with each other.
 
 > **NOTE:** The two non-xStarbound entries don't apply to xStarbound with `"legacySmuggling"` enabled because «smuggling» is just not very useful in those cases.
 
-> **PLAYER STATE SHARING:** World globals are shared across _all_ loaded primary and secondary players (and across player swaps!) on xStarbound, so be careful when using world globals to store global player state, or else you might have the shared state apply to all loaded players! The same goes for usage of `shared` and other shared tables/metatables when `"legacySmuggling"` is enabled. Consider adding UUID checks (via `player.uniqueId`) if you need to "isolate" such global states — UUIDs are guaranteed to be unique to each loaded player as long as you use `player.uniqueId` or `entity.uniqueId` (but _not_ `world.entityUniqueId`, which can return a non-unique vanity UUID!).
+> **PLAYER STATE SHARING:** World globals are shared across _all_ loaded primary and secondary players (and across player swaps!) on xStarbound, so be careful when using world globals to store global player state, or else you might have the shared state apply to all loaded players! The same goes for usage of `shared` and other shared tables/metatables when `"legacySmuggling"` is enabled or when you're using Asterbound. Consider adding UUID checks (via `player.uniqueId`) if you need to "isolate" such global states — UUIDs are guaranteed to be unique to each loaded player as long as you use `player.uniqueId` or `entity.uniqueId` (but _not_ `world.entityUniqueId`, which can return a non-unique vanity UUID!).
 
 ## Common Lua functions called by the engine
 

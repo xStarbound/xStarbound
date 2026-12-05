@@ -590,6 +590,22 @@ void ClientApplication::runRenderStage(RenderStage stage) {
     }
     if (layer.configFlag && !config->get(*layer.configFlag).optBool().value(true))
       continue;
+    if (layer.onlyWhenGlobalTrue) {
+      bool cond = false;
+      if (*layer.onlyWhenGlobalTrue == "staticCacheDirty" && m_forceStaticCacheRebuild) {
+        cond = true;
+        m_forceStaticCacheRebuild = false;
+      } else if (auto gp = renderer->getGlobalEffectParameter(*layer.onlyWhenGlobalTrue)) {
+        if (auto b = gp->ptr<bool>())
+          cond = *b;
+        else if (auto i = gp->ptr<int>())
+          cond = (*i != 0);
+        else if (auto f = gp->ptr<float>())
+          cond = (*f > 0.5f);
+      }
+      if (!cond)
+        continue;
+    }
 
     for (unsigned i = 0; i < layer.passes; ++i) {
       for (auto& effect : layer.effects) {
@@ -692,7 +708,39 @@ void ClientApplication::renderReload() {
       Logger::warn("No rendering config found for effect '{}' at '{}'", name, path);
   };
 
-  renderer->loadConfig(assets->json("/rendering/opengl20.config"));
+  Json rendererConfig = assets->json("/rendering/opengl20.config");
+  // Merge OpenStarbound-style /rendering/opengl.config (and any mod patches targeting it)
+  // so oSB shader mods (e.g. Bott's Bloom) automatically register their framebuffers and textures.
+  if (assets->assetExists("/rendering/opengl.config")) {
+    try {
+      Json osbConfig = assets->json("/rendering/opengl.config");
+      if (auto osbFbs = osbConfig.optObject("frameBuffers")) {
+        JsonObject mergedFbs = rendererConfig.getObject("frameBuffers", {});
+        for (auto const& kv : *osbFbs) {
+          if (kv.first == "main") {
+            if (auto existing = mergedFbs.ptr("world"))
+              mergedFbs["world"] = jsonMerge(*existing, kv.second);
+            else
+              mergedFbs["main"] = kv.second;
+          } else {
+            mergedFbs[kv.first] = kv.second;
+          }
+        }
+        rendererConfig = rendererConfig.set("frameBuffers", std::move(mergedFbs));
+      }
+      if (auto osbTexs = osbConfig.optObject("textures")) {
+        JsonObject mergedTexs = rendererConfig.getObject("textures", {});
+        for (auto const& kv : *osbTexs) {
+          if (!mergedTexs.contains(kv.first))
+            mergedTexs[kv.first] = kv.second;
+        }
+        rendererConfig = rendererConfig.set("textures", std::move(mergedTexs));
+      }
+    } catch (StarException const& e) {
+      Logger::warn("Failed to merge /rendering/opengl.config for oSB shader compatibility: {}", outputException(e, false));
+    }
+  }
+  renderer->loadConfig(rendererConfig);
 
   loadEffectConfig("world");
 
@@ -723,8 +771,13 @@ void ClientApplication::renderReload() {
   if (auto layersJson = clientConfig.optArray("postProcessLayers")) {
     for (auto const& layer : *layersJson) {
       auto effects = jsonToStringList(layer.getArray("effects"));
-      for (auto const& effect : effects)
-        loadEffectConfig(effect);
+      for (auto const& effect : effects) {
+        try {
+          loadEffectConfig(effect);
+        } catch (StarException const& e) {
+          Logger::warn("Failed to load post-process shader effect '{}': {}", effect, outputException(e, false));
+        }
+      }
       PostProcessGroup* group = nullptr;
       if (auto gname = layer.optString("group"))
         group = m_postProcessGroups.ptr(*gname);
@@ -732,10 +785,12 @@ void ClientApplication::renderReload() {
         m_labelledPostProcessLayers.add(*label, m_postProcessLayers.size());
       RenderStage stage = RenderStageNames.getLeft(layer.getString("stage", "postWorld"));
       Maybe<String> configFlag = layer.optString("configFlag");
-      m_postProcessLayers.append(PostProcessLayer{std::move(effects), (unsigned)layer.getUInt("passes", 1), group, stage, std::move(configFlag)});
+      Maybe<String> onlyWhenGlobalTrue = layer.optString("onlyWhenGlobalTrue");
+      m_postProcessLayers.append(PostProcessLayer{std::move(effects), (unsigned)layer.getUInt("passes", 1), group, stage, std::move(configFlag), std::move(onlyWhenGlobalTrue)});
     }
   }
 
+  m_forceStaticCacheRebuild = true;
   loadEffectConfig("interface");
   applySavedShaderParameters();
 }

@@ -4,11 +4,15 @@
 
 uniform sampler2D prevDirect;
 uniform vec2 prevDirectSize;
+uniform sampler2D ptStaticDirect;
 
 uniform float ptSpectralDispersion;
 uniform float ptPenetrationScale;
 uniform float ptBounceIntensity;
+uniform float ptGiReach;
+uniform float ptShaftLength;
 uniform int ptSimplifiedLighting;
+uniform int ptPreventOverlighting;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -31,14 +35,17 @@ void main() {
   vec4 selfBg  = fetchTileBackground(cell);
   vec4 selfEmit = fetchTileEmission(cell);
 
-  // 1) Direct dynamic lights with exact spectral DDA transmittance
-  //    In Simplified mode, split top 5 Hero lights from secondary Fill lights (slots 5..15) so pt_trace
-  //    only needs to raymarch the top 5 at 1/3-res and composites slots 5..15 from outColor1 (ptDirectFill)!
-  vec3 direct = vec3(0.0);
-  vec3 fillDirect = vec3(0.0);
+  // 1) Cached static direct lights (1 bilinear fetch) + live dynamic lights with spectral DDA transmittance
+  vec2 staticUv = clamp(gridPos / max(tileGridSize, vec2(1.0)), vec2(0.0), vec2(1.0));
+  vec3 staticDirect = texture(ptStaticDirect, staticUv).rgb;
+  vec3 dynSum = vec3(0.0);
+  vec3 dynMax = vec3(0.0);
+  vec3 fillSum = vec3(0.0);
+  vec3 fillMax = vec3(0.0);
   vec3 particleAccum = vec3(0.0);
   vec3 fillParticle = vec3(0.0);
   int count = min(lightCount, 128);
+  bool preventOver = (ptPreventOverlighting != 0);
 
   if (ptSimplifiedLighting != 0 && count > 0) {
     int clusterIdx[16];
@@ -73,9 +80,12 @@ void main() {
         if (slot >= 5)
           fillParticle = max(fillParticle, contrib) + min(fillParticle, contrib) * 0.25;
       } else {
-        direct += contrib;
-        if (slot >= 5)
-          fillDirect += contrib;
+        dynSum += contrib;
+        dynMax = max(dynMax, contrib);
+        if (slot >= 5) {
+          fillSum += contrib;
+          fillMax = max(fillMax, contrib);
+        }
       }
     }
   } else {
@@ -100,14 +110,25 @@ void main() {
       if (l.flags > 2.5) {
         particleAccum = max(particleAccum, contrib) + min(particleAccum, contrib) * 0.25;
       } else {
-        direct += contrib;
+        dynSum += contrib;
+        dynMax = max(dynMax, contrib);
       }
     }
   }
-  direct += particleAccum;
+
+  vec3 dynLight = preventOver ? combineSoftMaxLight(dynMax, dynSum) : dynSum;
+  vec3 fillDirect = preventOver ? combineSoftMaxLight(fillMax, fillSum) : fillSum;
+  vec3 direct = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(staticDirect, dynLight), particleAccum)
+      : (staticDirect + dynLight + particleAccum);
+  vec3 fillOut = preventOver
+      ? blendAntiOverlight(fillDirect, fillParticle)
+      : (fillDirect + fillParticle);
 
   // 2) Omnidirectional open-sky & diffusing window emitter injection + angled sunbeam
-  vec3 sky = evaluateSkyContribution(gridPos, sunDirection, ptSpectralDispersion, ptPenetrationScale, 22);
+  //    Scale sky/shaft march reach with ptShaftLength so deeper shafts bounce GI throughout enclosures!
+  int skySteps = clamp(int(22.0 * clamp(ptShaftLength, 0.5, 2.5) + 0.5), 14, 44);
+  vec3 sky = evaluateSkyContribution(gridPos, sunDirection, ptSpectralDispersion, ptPenetrationScale, skySteps);
   float cellWorldY = tileGridOrigin.y + gridPos.y;
   float aboveGround = smoothstep(undergroundLevel - 4.0, undergroundLevel + 2.0, cellWorldY);
   if (aboveGround > 0.01 && selfBg.a < 0.92 && selfOpt.a < 0.70) {
@@ -161,8 +182,8 @@ void main() {
         vec3 s = shapeSpectralAbsorption(nOpt.rgb, nOpt.a, ptSpectralDispersion, ptPenetrationScale);
         transfer = exp(-s * 0.72) * mix(vec3(1.0), max(nAlb.rgb, vec3(0.25)), 0.38);
       } else {
-        vec3 bgTint = (nBg.a > 0.5) ? mix(vec3(1.0), max(nBg.rgb, vec3(0.32)), 0.22) : vec3(1.0);
-        transfer = bgTint * 0.84;
+        vec3 bgTint = (nBg.a > 0.5) ? mix(vec3(1.0), max(nBg.rgb, vec3(0.32)), 0.16) : vec3(1.0);
+        transfer = bgTint * 0.94;
       }
 
       multiBounce += prevRad * transfer * weights[k];
@@ -173,10 +194,20 @@ void main() {
   if (bounceW > 0.0)
     multiBounce /= bounceW;
 
-  // Strictly energy-conserving multi-bounce feedback (< 0.65 -> infinite bounces, zero runaway!)
-  float feedbackGain = clamp(ptBounceIntensity * 0.46, 0.0, 0.65);
-  vec3 totalRadiance = direct + sky + emit + multiBounce * feedbackGain;
+  // Strictly energy-conserving multi-bounce feedback: open air propagates smoothly across large rooms
+  // (scaled by ptGiReach) while solid walls stay tight and crisp (never runaway, always < 0.84!).
+  float reachNorm = clamp((ptGiReach - 12.0) / 20.0, 0.0, 1.0);
+  float airFeedback = clamp(ptBounceIntensity * mix(0.56, 0.72, reachNorm), 0.0, 0.84);
+  float solidFeedback = clamp(ptBounceIntensity * 0.46, 0.0, 0.65);
+  float feedbackGain = (selfOpt.a >= 0.70) ? solidFeedback : airFeedback;
+  vec3 baseDirect = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(direct, sky), emit)
+      : (direct + sky + emit);
+  float bounceAtten = preventOver
+      ? (1.0 / (1.0 + max(baseDirect.r, max(baseDirect.g, baseDirect.b)) * 0.40))
+      : 1.0;
+  vec3 totalRadiance = baseDirect + multiBounce * (feedbackGain * bounceAtten);
 
   outColor = vec4(clamp(totalRadiance, vec3(0.0), vec3(10.0)), 1.0);
-  outColor1 = vec4(clamp(fillDirect + fillParticle, vec3(0.0), vec3(10.0)), 1.0);
+  outColor1 = vec4(clamp(fillOut, vec3(0.0), vec3(10.0)), 1.0);
 }

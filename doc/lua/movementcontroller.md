@@ -31,9 +31,17 @@ Resets movement parameters to their original state.
 
 #### `RectF` mcontroller.boundBox()
 
-> **Only available on xStarbound v4.1.1+ and OpenStarbound v0.1.15+. On stock Starbound and StarExtensions, this callback is only available to actor movement controllers.**
+> **Only available on xStarbound v4.1.1+, Asterbound, and OpenStarbound v0.1.15+. On retail Starbound, this callback is only available to actor movement controllers.**
 
 Returns a `RectF` containing the entire collision of the movement controller, in local coordinates.
+
+---
+
+#### `float` mcontroller.collisionArea()
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+Returns the convex area of the movement controller's collision polygon.
 
 ---
 

@@ -4,6 +4,7 @@
 #include "StarItem.hpp"
 #include "StarItemDatabase.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarNetworkedAnimatorLuaBindings.hpp"
 #include "StarPlayer.hpp"
 #include "StarPlayerCodexes.hpp"
 #include "StarPlayerInventory.hpp"
@@ -1096,6 +1097,33 @@ LuaCallbacks LuaBindings::makePlayerCallbacks(Player* playerPtr, bool removeChat
     } else {
       player->setRenderLayer({});
     }
+  });
+
+  // OpenStarbound compatibility bindings
+  callbacks.registerCallback("effectsAnimator", [player]() -> LuaCallbacks {
+    player.checkSmuggle();
+    return LuaBindings::makeNetworkedAnimatorCallbacks(player->effectsAnimator().get(), as<Entity>(player.get()));
+  });
+  callbacks.registerCallback("facingDirection", [player]() -> int {
+    return numericalDirection(player->humanoid()->facingDirection());
+  });
+  callbacks.registerCallback("currentState", [player]() -> String {
+    return player->currentStateName();
+  });
+  callbacks.registerCallback("setCameraFocusEntity", [player](Maybe<EntityId> const& entityId) {
+    player->setCameraFocusEntity(entityId);
+  });
+  callbacks.registerCallback("availableRecipes", [player](Maybe<StringSet> const& filter) -> JsonArray {
+    auto itemDatabase = Root::singleton().itemDatabase();
+    auto inventory = player->inventory();
+    auto recipes = filter
+        ? itemDatabase->recipesFromBagContents(inventory->availableItems(), inventory->availableCurrencies(), *filter)
+        : itemDatabase->recipesFromBagContents(inventory->availableItems(), inventory->availableCurrencies());
+    JsonArray result;
+    result.reserve(recipes.size());
+    for (auto recipe : recipes)
+      result.append(recipe.toJson());
+    return result;
   });
 
   return callbacks;

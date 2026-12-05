@@ -1,9 +1,4 @@
-#include <algorithm>
-#include <cmath>
-#include <cstring>
 #include "StarWorldClient.hpp"
-#include "StarLiquidsDatabase.hpp"
-#include "StarMaterialDatabase.hpp"
 #include "StarAggressiveEntity.hpp"
 #include "StarBiome.hpp"
 #include "StarCurve25519.hpp"
@@ -14,7 +9,9 @@
 #include "StarItemDrop.hpp"
 #include "StarIterator.hpp"
 #include "StarLiquidTypes.hpp"
+#include "StarLiquidsDatabase.hpp"
 #include "StarLogging.hpp"
+#include "StarMaterialDatabase.hpp"
 #include "StarMaterialRenderProfile.hpp"
 #include "StarObject.hpp"
 #include "StarObjectDatabase.hpp"
@@ -26,6 +23,9 @@
 #include "StarStoredFunctions.hpp"
 #include "StarWorldImpl.hpp"
 #include "StarWorldTemplate.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 
 #if defined TRACY_ENABLE
 #include "tracy/Tracy.hpp"
@@ -534,20 +534,60 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   }
 
   List<LightSource> renderLightSources;
+  List<bool> renderLightIsStatic;
   List<PreviewTile> previewTiles;
 
   renderData.geometry = m_geometry;
 
   ClientRenderCallback lightingRenderCallback;
+  HashMap<EntityId, EntityLightStability> nextLightHistory;
   {
     ZoneScopedN("Rendering entity light sources");
     m_entityMap->forAllEntities([&](EntityPtr const& entity) {
       if (m_startupHiddenEntities.contains(entity->entityId()))
         return;
 
+      size_t startIdx = lightingRenderCallback.lightSources.size();
       entity->renderLightSources(&lightingRenderCallback);
+      size_t endIdx = lightingRenderCallback.lightSources.size();
+      if (endIdx == startIdx)
+        return;
+
+      bool isStatic = false;
+      if (entity->entityType() == EntityType::Object) {
+        XXHash64 h;
+        uint32_t cnt = (uint32_t)(endIdx - startIdx);
+        h.push((char const*)&cnt, sizeof(cnt));
+        for (size_t i = startIdx; i < endIdx; ++i) {
+          auto const& ls = lightingRenderCallback.lightSources[i];
+          bool isPt = ls.pointLight;
+          int32_t q[9] = {
+              (int32_t)std::lround(ls.position[0] * 100.0f),
+              (int32_t)std::lround(ls.position[1] * 100.0f),
+              (int32_t)ls.color[0],
+              (int32_t)ls.color[1],
+              (int32_t)ls.color[2],
+              isPt ? 1 : 0,
+              isPt ? (int32_t)std::lround(ls.pointBeam * 100.0f) : 0,
+              isPt ? (int32_t)std::lround(ls.beamAngle * 100.0f) : 0,
+              isPt ? (int32_t)std::lround(ls.beamAmbience * 100.0f) : 100};
+          h.push((char const*)q, sizeof(q));
+        }
+        uint64_t digest = h.digest();
+        uint8_t stable = 0;
+        if (auto prev = m_entityLightHistory.ptr(entity->entityId())) {
+          if (prev->hash == digest)
+            stable = min<uint8_t>(prev->stableFrames + 1, 10);
+        }
+        nextLightHistory[entity->entityId()] = EntityLightStability{digest, stable};
+        isStatic = (stable >= 2);
+      }
+
+      for (size_t i = startIdx; i < endIdx; ++i)
+        renderLightIsStatic.append(isStatic);
     });
   }
+  m_entityLightHistory = std::move(nextLightHistory);
 
   renderLightSources = std::move(lightingRenderCallback.lightSources);
 
@@ -571,12 +611,36 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   auto particleLightSources = m_particles->lightSources();
   bool fancyLighting = Root::singleton().configuration()->get("pathTracedLighting").optBool().value(true);
 
-  // Extract world-space optical material grids and dynamic light buffer for the GPU shader engine
+  // Extract world-space optical material grids and static/dynamic light buffers for the GPU shader engine
   {
     ZoneScopedN("World shader data packing");
     constexpr int ShaderGridPadding = 32;
+    constexpr int GridSnap = 16;
 
-    RectI gridRect = window.padded(ShaderGridPadding);
+    auto floorSnap = [](int v, int s) -> int {
+      int r = v % s;
+      return r < 0 ? (v - r - s) : (v - r);
+    };
+    auto ceilSnap = [](int v, int s) -> int {
+      int r = v % s;
+      return r == 0 ? v : (r > 0 ? (v + s - r) : (v - r));
+    };
+
+    RectI innerNeed = window.padded(ShaderGridPadding - 8);
+    RectI paddedWin = window.padded(ShaderGridPadding);
+    RectI snapTarget(
+        floorSnap(paddedWin.xMin(), GridSnap),
+        floorSnap(paddedWin.yMin(), GridSnap),
+        ceilSnap(paddedWin.xMax(), GridSnap),
+        ceilSnap(paddedWin.yMax(), GridSnap));
+
+    bool reuseGrid = m_hasCachedShaderGrid && m_cachedShaderGridRect.xMin() <= innerNeed.xMin() && m_cachedShaderGridRect.xMax() >= innerNeed.xMax() && m_cachedShaderGridRect.yMin() <= innerNeed.yMin() && m_cachedShaderGridRect.yMax() >= innerNeed.yMax() && m_cachedShaderGridRect.width() <= snapTarget.width() + GridSnap * 2 && m_cachedShaderGridRect.height() <= snapTarget.height() + GridSnap * 2;
+    if (!reuseGrid) {
+      m_cachedShaderGridRect = snapTarget;
+      m_hasCachedShaderGrid = true;
+    }
+
+    RectI gridRect = m_cachedShaderGridRect;
     Vec2I gridOrigin = gridRect.min();
     unsigned gridW = (unsigned)max(1, gridRect.width());
     unsigned gridH = (unsigned)max(1, gridRect.height());
@@ -617,8 +681,8 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
         return (foreground ? nt.foreground : nt.background) == selfMat;
       };
-      bool hasL  = eq(-1,  0), hasR  = eq( 1,  0), hasU  = eq( 0,  1), hasD  = eq( 0, -1);
-      bool hasUL = eq(-1,  1), hasUR = eq( 1,  1), hasLL = eq(-1, -1), hasLR = eq( 1, -1);
+      bool hasL = eq(-1, 0), hasR = eq(1, 0), hasU = eq(0, 1), hasD = eq(0, -1);
+      bool hasUL = eq(-1, 1), hasUR = eq(1, 1), hasLL = eq(-1, -1), hasLR = eq(1, -1);
       uint8_t mask = 0;
       if (!hasL && !hasU && !hasUL)
         mask |= (hasLL || hasUR) ? (1u << 0) : (1u << 4);
@@ -653,7 +717,8 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         float specularity = 0.25f;
         uint8_t fgSlopeMask = 0;
         float liquidFill = (tile.liquid.liquid != EmptyLiquidId && tile.liquid.level > 0.02f)
-            ? clamp(tile.liquid.level, 0.0f, 1.0f) : 0.0f;
+                               ? clamp(tile.liquid.level, 0.0f, 1.0f)
+                               : 0.0f;
 
         if (isRealMaterial(tile.foreground) || tile.foreground == StructureMaterialId) {
           auto const& prof = materialDatabase->materialOpticalProfile(tile.foreground);
@@ -718,26 +783,22 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         if (isRealMaterial(tile.foreground) || tile.foreground == StructureMaterialId) {
           auto sameFg = [&](int dx, int dy) -> bool {
             auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
-            return nt.foreground == tile.foreground
-                && nt.foregroundColorVariant == tile.foregroundColorVariant
-                && nt.foregroundHueShift == tile.foregroundHueShift;
+            return nt.foreground == tile.foreground && nt.foregroundColorVariant == tile.foregroundColorVariant && nt.foregroundHueShift == tile.foregroundHueShift;
           };
-          if (sameFg(-1,  0)) connMask |= (1u << 0);
-          if (sameFg( 1,  0)) connMask |= (1u << 1);
-          if (sameFg( 0, -1)) connMask |= (1u << 2);
-          if (sameFg( 0,  1)) connMask |= (1u << 3);
+          if (sameFg(-1, 0)) connMask |= (1u << 0);
+          if (sameFg(1, 0)) connMask |= (1u << 1);
+          if (sameFg(0, -1)) connMask |= (1u << 2);
+          if (sameFg(0, 1)) connMask |= (1u << 3);
         }
         if (isRealMaterial(tile.background) || tile.background == StructureMaterialId) {
           auto sameBg = [&](int dx, int dy) -> bool {
             auto const& nt = m_tileArray->tile(Vec2I(wx + dx, wy + dy));
-            return nt.background == tile.background
-                && nt.backgroundColorVariant == tile.backgroundColorVariant
-                && nt.backgroundHueShift == tile.backgroundHueShift;
+            return nt.background == tile.background && nt.backgroundColorVariant == tile.backgroundColorVariant && nt.backgroundHueShift == tile.backgroundHueShift;
           };
-          if (sameBg(-1,  0)) connMask |= (1u << 4);
-          if (sameBg( 1,  0)) connMask |= (1u << 5);
-          if (sameBg( 0, -1)) connMask |= (1u << 6);
-          if (sameBg( 0,  1)) connMask |= (1u << 7);
+          if (sameBg(-1, 0)) connMask |= (1u << 4);
+          if (sameBg(1, 0)) connMask |= (1u << 5);
+          if (sameBg(0, -1)) connMask |= (1u << 6);
+          if (sameBg(0, 1)) connMask |= (1u << 7);
         }
 
         shapeData[idx + 0] = fgSlopeMask;
@@ -760,15 +821,19 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       }
     });
 
-    // Pack dynamic world light sources (entities + particles) in grid-relative coordinates
-    bool simplifiedLighting = true;
-    auto simpCfg = Root::singleton().configuration()->getPath("postProcessGroups.fancyLighting.parameters.ptSimplifiedLighting");
-    if (!simpCfg.isNull()) {
-      if (simpCfg.isType(Json::Type::Bool))
-        simplifiedLighting = simpCfg.toBool();
-      else if (simpCfg.isType(Json::Type::Int) || simpCfg.isType(Json::Type::Float))
-        simplifiedLighting = simpCfg.toFloat() > 0.5f;
-    }
+    // Pack static (cached) and dynamic (per-frame) world light sources in grid-relative coordinates
+    auto readBoolParam = [](String const& path, bool defVal) -> bool {
+      auto cfg = Root::singleton().configuration()->getPath(path);
+      if (!cfg.isNull()) {
+        if (cfg.isType(Json::Type::Bool))
+          return cfg.toBool();
+        if (cfg.isType(Json::Type::Int) || cfg.isType(Json::Type::Float))
+          return cfg.toFloat() > 0.5f;
+      }
+      return defVal;
+    };
+    bool simplifiedLighting = readBoolParam("postProcessGroups.fancyLighting.parameters.ptSimplifiedLighting", true);
+    bool simplifiedStaticLighting = readBoolParam("postProcessGroups.fancyLighting.parameters.ptSimplifiedStaticLighting", false);
 
     struct PackedGpuLight {
       Vec2F gridPos;
@@ -785,8 +850,10 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
     };
 
     Vec2F gridCenter((float)gridW * 0.5f, (float)gridH * 0.5f);
+    List<PackedGpuLight> rawStaticLights;
     List<PackedGpuLight> rawLights;
-    rawLights.reserve(renderLightSources.size());
+    rawStaticLights.reserve(renderLightSources.size());
+    rawLights.reserve(32);
 
     auto resolveGridPos = [&](Vec2F const& pos) -> Vec2F {
       float xFloor = floor(pos[0]);
@@ -806,37 +873,47 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       emissionData[idx + 2] = min(emissionData[idx + 2] + add[2], 3.0f);
     };
 
-    for (auto const& light : renderLightSources) {
+    for (size_t li = 0; li < renderLightSources.size(); ++li) {
+      auto const& light = renderLightSources[li];
       Vec3F lightColor = Color::v3bToFloat(light.color);
       float maxI = max(lightColor[0], max(lightColor[1], lightColor[2]));
       if (maxI <= 0.004f)
         continue;
       Vec2F gp = resolveGridPos(light.position);
-      float baseRange = light.pointLight ? 38.0f : 30.0f;
-      float radius = clamp(maxI * baseRange, 6.0f, 48.0f);
+      bool isPoint = light.pointLight;
+      float baseRange = isPoint ? 38.0f : 30.0f;
+      float radius = clamp(maxI * baseRange, 3.0f, 48.0f);
       if (gp[0] < -radius || gp[0] > (float)gridW + radius || gp[1] < -radius || gp[1] > (float)gridH + radius)
         continue;
-      Vec2F beamDir = Vec2F(1.0f, 0.0f).rotate(light.beamAngle);
-      float emitterRadius = (light.pointLight && light.pointBeam > 0.25f) ? 0.22f
-          : (light.pointLight ? 0.34f : 0.48f);
+      float safePointBeam = (isPoint && std::isfinite(light.pointBeam)) ? max(0.0f, light.pointBeam) : 0.0f;
+      float safeBeamAngle = (isPoint && std::isfinite(light.beamAngle)) ? light.beamAngle : 0.0f;
+      float safeBeamAmbience = (isPoint && std::isfinite(light.beamAmbience)) ? clamp(light.beamAmbience, 0.0f, 1.0f) : 1.0f;
+      Vec2F beamDir = Vec2F(1.0f, 0.0f).rotate(safeBeamAngle);
+      float emitterRadius = (isPoint && safePointBeam > 0.25f) ? 0.22f
+                                                               : (isPoint ? 0.34f : 0.48f);
       float distSq = (gp - gridCenter).magnitudeSquared();
-      float beamBoost = (light.pointBeam > 0.25f) ? 2.5f : 1.0f;
+      float beamBoost = (safePointBeam > 0.25f) ? 2.5f : 1.0f;
       float priority = (maxI * radius * beamBoost) / (1.0f + distSq * 0.0025f);
-      rawLights.append(PackedGpuLight{
-          gp, radius, light.pointLight ? 1.0f : 0.0f,
+      PackedGpuLight packed{
+          gp, radius, isPoint ? 1.0f : 0.0f,
           lightColor, maxI,
-          beamDir, light.pointBeam, light.beamAmbience,
-          emitterRadius, Vec2F(0.0f, 0.0f), priority
-        });
+          beamDir, safePointBeam, safeBeamAmbience,
+          emitterRadius, Vec2F(0.0f, 0.0f), priority};
+      if (renderLightIsStatic[li])
+        rawStaticLights.append(packed);
+      else
+        rawLights.append(packed);
     }
 
-    List<PackedGpuLight> gpuLights;
-    gpuLights.reserve(rawLights.size() + 16);
+    auto coalesceAreaLights = [&](List<PackedGpuLight> const& input) -> List<PackedGpuLight> {
+      List<PackedGpuLight> out;
+      out.reserve(input.size() + 8);
+      if (input.size() <= 1) {
+        out = input;
+        return out;
+      }
 
-    if (simplifiedLighting && rawLights.size() > 1) {
-      // Coalesce touching/nearby lights of >= 95% similar color into extended area lights
-      // with smooth center-to-edge coverage (never merging directional spotlights or across solid walls!)
-      float mergeDist = (rawLights.size() > 45) ? 2.85f : 2.15f;
+      float mergeDist = (input.size() > 45) ? 2.85f : 2.15f;
       float mergeDistSq = mergeDist * mergeDist;
       constexpr float MaxClusterSpan = 10.0f;
 
@@ -876,11 +953,11 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       };
 
       List<AreaCluster> clusters;
-      clusters.reserve(rawLights.size());
+      clusters.reserve(input.size());
 
-      for (auto const& l : rawLights) {
+      for (auto const& l : input) {
         if (l.pointBeam > 0.10f) {
-          gpuLights.append(l);
+          out.append(l);
           continue;
         }
 
@@ -932,20 +1009,89 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
         float maxHalf = max(areaHalf[0], areaHalf[1]);
         float radius = clamp(c.maxRadius + 0.45f * maxHalf, 6.0f, 48.0f);
         float emitterRadius = (c.count > 1)
-            ? clamp(0.45f + 0.28f * maxHalf, 0.35f, 1.35f)
-            : (c.flags == 1.0f ? 0.34f : 0.48f);
+                                  ? clamp(0.45f + 0.28f * maxHalf, 0.35f, 1.35f)
+                                  : (c.flags == 1.0f ? 0.34f : 0.48f);
         float distSq = (center - gridCenter).magnitudeSquared();
         float priority = max(c.maxPriority, (finalI * radius) / (1.0f + distSq * 0.0025f)) * (1.0f + 0.08f * min(c.count, 8));
-        gpuLights.append(PackedGpuLight{
+        out.append(PackedGpuLight{
             center, radius, c.flags,
             finalColor, finalI,
             Vec2F(1.0f, 0.0f), 0.0f, 1.0f,
-            emitterRadius, areaHalf, priority
-          });
+            emitterRadius, areaHalf, priority});
       }
-    } else {
-      gpuLights = std::move(rawLights);
+      return out;
+    };
+
+    // Pack static lights and hash world geometry + static lights to skip GPU static rebuild when unchanged
+    List<PackedGpuLight> staticGpuLights = simplifiedStaticLighting
+                                               ? coalesceAreaLights(rawStaticLights)
+                                               : std::move(rawStaticLights);
+    constexpr size_t MaxStaticGpuLights = 192;
+    if (staticGpuLights.size() > MaxStaticGpuLights) {
+      std::partial_sort(staticGpuLights.begin(), staticGpuLights.begin() + MaxStaticGpuLights, staticGpuLights.end(),
+          [](PackedGpuLight const& a, PackedGpuLight const& b) { return a.priority > b.priority; });
+      for (size_t i = MaxStaticGpuLights; i < staticGpuLights.size(); ++i)
+        spillLightToEmission(staticGpuLights[i].gridPos, staticGpuLights[i].color, 0.55f);
+      staticGpuLights.resize(MaxStaticGpuLights);
     }
+
+    {
+      XXHash64 sh;
+      int32_t hdr[5] = {gridOrigin[0], gridOrigin[1], (int32_t)gridW, (int32_t)gridH, simplifiedStaticLighting ? 1 : 0};
+      sh.push((char const*)hdr, sizeof(hdr));
+      sh.push((char const*)opticalData, tileCount * 4 * sizeof(float));
+      sh.push((char const*)shapeData, tileCount * 4);
+      uint32_t sCount = (uint32_t)staticGpuLights.size();
+      sh.push((char const*)&sCount, sizeof(sCount));
+      for (auto const& l : staticGpuLights) {
+        float vals[13] = {
+            l.gridPos[0], l.gridPos[1], l.radius, l.flags,
+            l.color[0], l.color[1], l.color[2],
+            l.beamDir[0], l.beamDir[1], l.pointBeam, l.beamAmbience,
+            l.areaHalf[0], l.areaHalf[1]};
+        sh.push((char const*)vals, sizeof(vals));
+      }
+      uint64_t staticDigest = sh.digest();
+      sd.staticCacheDirty = !m_hasStaticLightHash || (staticDigest != m_lastStaticLightHash);
+      m_lastStaticLightHash = staticDigest;
+      m_hasStaticLightHash = true;
+    }
+
+    sd.staticLightCount = (uint32_t)staticGpuLights.size();
+    if (sd.staticCacheDirty) {
+      unsigned staticTexH = max<unsigned>(1, (unsigned)staticGpuLights.size());
+      if (sd.staticLightData.size() != Vec2U(4, staticTexH))
+        sd.staticLightData.reset(Vec2U(4, staticTexH), PixelFormat::RGBA_F);
+      float* sdata = (float*)sd.staticLightData.data();
+      if (staticGpuLights.empty()) {
+        std::fill(sdata, sdata + 16, 0.0f);
+      } else {
+        for (size_t i = 0; i < staticGpuLights.size(); ++i) {
+          auto const& l = staticGpuLights[i];
+          float* row = sdata + i * 16;
+          row[0] = l.gridPos[0];
+          row[1] = l.gridPos[1];
+          row[2] = l.radius;
+          row[3] = l.flags;
+          row[4] = l.color[0];
+          row[5] = l.color[1];
+          row[6] = l.color[2];
+          row[7] = l.intensity;
+          row[8] = l.beamDir[0];
+          row[9] = l.beamDir[1];
+          row[10] = l.pointBeam;
+          row[11] = l.beamAmbience;
+          row[12] = l.emitterRadius;
+          row[13] = 1.0f;
+          row[14] = l.areaHalf[0];
+          row[15] = l.areaHalf[1];
+        }
+      }
+    }
+
+    List<PackedGpuLight> gpuLights = simplifiedLighting
+                                         ? coalesceAreaLights(rawLights)
+                                         : std::move(rawLights);
 
     // Cluster nearby particle/projectile lights so dense trails don't stack blinding additive energy or bloat GPU loops
     struct ParticleCluster {
@@ -1004,15 +1150,14 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
           gp, radius, 3.0f,
           col, maxI,
           Vec2F(1.0f, 0.0f), 0.0f, 1.0f,
-          0.36f, areaHalf, priority
-        });
+          0.36f, areaHalf, priority});
     }
 
     constexpr size_t MaxActiveGpuLights = 128;
     if (gpuLights.size() > MaxActiveGpuLights) {
       std::partial_sort(gpuLights.begin(), gpuLights.begin() + MaxActiveGpuLights, gpuLights.end(),
           [](PackedGpuLight const& a, PackedGpuLight const& b) { return a.priority > b.priority; });
-      if (simplifiedLighting) {
+      if (simplifiedLighting && !gpuLights.empty()) {
         for (size_t i = MaxActiveGpuLights; i < gpuLights.size(); ++i)
           spillLightToEmission(gpuLights[i].gridPos, gpuLights[i].color, 0.55f);
       }
@@ -1025,7 +1170,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
     // Build 4x4-tile light cluster grid (top 16 lights per cluster: top 5 traced as sub-tile Hero lights in pt_trace,
     // slots 5..15 traced cheaply at tile-grid res into ptDirectFill MRT and composited in 1 bilinear fetch!).
     // Light-outer bbox iteration + L1-cached 1-byte optical grid + fast branchless math keeps CPU time < 0.4ms.
-    if (simplifiedLighting) {
+    if (simplifiedLighting && !gpuLights.empty()) {
       constexpr unsigned ClusterTiles = 4;
       constexpr int ClusterLights = 16;
       unsigned clusterW = max<unsigned>(1, (gridW + ClusterTiles - 1) / ClusterTiles);
@@ -1275,10 +1420,10 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
               continue;
             }
             int miss = 0;
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy,     idx)) miss |= (1 << 0);
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy,     idx)) miss |= (1 << 1);
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx,     (int)cy - 1, idx)) miss |= (1 << 2);
-            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx,     (int)cy + 1, idx)) miss |= (1 << 3);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy, idx)) miss |= (1 << 0);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy, idx)) miss |= (1 << 1);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx, (int)cy - 1, idx)) miss |= (1 << 2);
+            if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx, (int)cy + 1, idx)) miss |= (1 << 3);
             if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy - 1, idx)) miss |= (1 << 4);
             if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx + 1, (int)cy - 1, idx)) miss |= (1 << 5);
             if (lightEvictedFromNeighbor((int)cx, (int)cy, (int)cx - 1, (int)cy + 1, idx)) miss |= (1 << 6);
@@ -1312,10 +1457,22 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       for (size_t i = 0; i < gpuLights.size(); ++i) {
         auto const& l = gpuLights[i];
         float* row = ldata + i * 16;
-        row[0] = l.gridPos[0];     row[1] = l.gridPos[1];     row[2] = l.radius;        row[3] = l.flags;
-        row[4] = l.color[0];       row[5] = l.color[1];       row[6] = l.color[2];      row[7] = l.intensity;
-        row[8] = l.beamDir[0];     row[9] = l.beamDir[1];     row[10] = l.pointBeam;    row[11] = l.beamAmbience;
-        row[12] = l.emitterRadius; row[13] = 1.0f;            row[14] = l.areaHalf[0];  row[15] = l.areaHalf[1];
+        row[0] = l.gridPos[0];
+        row[1] = l.gridPos[1];
+        row[2] = l.radius;
+        row[3] = l.flags;
+        row[4] = l.color[0];
+        row[5] = l.color[1];
+        row[6] = l.color[2];
+        row[7] = l.intensity;
+        row[8] = l.beamDir[0];
+        row[9] = l.beamDir[1];
+        row[10] = l.pointBeam;
+        row[11] = l.beamAmbience;
+        row[12] = l.emitterRadius;
+        row[13] = 1.0f;
+        row[14] = l.areaHalf[0];
+        row[15] = l.areaHalf[1];
       }
     }
 
@@ -1986,7 +2143,6 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
       static const std::string LEGACY_VOICE_PREFIX = "data\0voice\0"s;
 
       if (view.size() >= FULL_SIZE && view.rfind(SECRET_BROADCAST_PREFIX, 0) != NPos) {
-        // this is actually a secret broadcast!!
         if (auto player = m_entityMap->get<Player>(damage->remoteDamageNotification.sourceEntityId)) {
           if (auto publicKey = player->getSecretPropertyView(SECRET_BROADCAST_PUBLIC_KEY)) {
             if (publicKey->utf8Size() == Curve25519::PublicKeySize) {
@@ -2004,8 +2160,7 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
           }
         }
       } else if (view.size() > 75 && view.rfind(LEGACY_VOICE_PREFIX, 0) != NPos) {
-        // this is a StarExtensions voice packet
-        // (remove this and stop transmitting like this once most SE features are ported over)
+        // Legacy voice packet handling.
         if (auto player = m_entityMap->get<Player>(damage->remoteDamageNotification.sourceEntityId)) {
           if (auto publicKey = player->effectsAnimator()->globalTagPtr("\0SE_VOICE_SIGNING_KEY"s)) {
             auto raw = view.substr(75);
@@ -2216,7 +2371,6 @@ void WorldClient::update(float dt) {
   auto& publicKey = Curve25519::publicKey();
   String publicKeyString((const char*)publicKey.data(), publicKey.size());
   m_mainPlayer->setSecretProperty(SECRET_BROADCAST_PUBLIC_KEY, publicKeyString);
-  // Temporary: Backwards compatibility with StarExtensions
   m_mainPlayer->effectsAnimator()->setGlobalTag("\0SE_VOICE_SIGNING_KEY"s, publicKeyString);
 
   ++m_currentStep;
@@ -2957,6 +3111,9 @@ void WorldClient::clearWorld() {
   m_currentStep = 0;
   m_currentServerStep = 0.0;
   m_inWorld = false;
+  m_entityLightHistory.clear();
+  m_hasCachedShaderGrid = false;
+  m_hasStaticLightHash = false;
   m_clientId.reset();
 
   m_interpolationTracker = InterpolationTracker();
@@ -3661,6 +3818,10 @@ void WorldClient::setEntityTypeRenderStatus(Json const& newStatus) {
       m_entityTypeRenderStatuses[i] = true;
     }
   }
+}
+
+Maybe<String> WorldClient::weather() const {
+  return m_weather.weather();
 }
 
 } // namespace Star

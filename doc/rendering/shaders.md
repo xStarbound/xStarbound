@@ -1,10 +1,10 @@
 # Modular shaders on xStarbound
 
-xStarbound's rebuilt shader engine adds compatibility with existing OpenStarbound post-process shader mods and extends the renderer beyond screen-space post-processing with **world-space shading**, **multi-stage render hooks**, **GPU world tile & light buffers**, **custom framebuffer formats/sizing/MRT**, **GLSL `#include` preprocessing**, and a **built-in path-traced global illumination pipeline** by Rebta. This documentation currently covers only the xStarbound-specific additions; see `$xSBassets/client.config.patch` for sample shader configs. Any parameters not explained below are OpenStarbound-style parameters.
+xStarbound's rebuilt shader engine adds compatibility with existing OpenStarbound post-process shader mods and extends the renderer beyond screen-space post-processing with **world-space shading**, **multi-stage render hooks**, **GPU world tile & light buffers**, **custom framebuffer formats/sizing/MRT**, **GLSL `#include` preprocessing**, and a **built-in path-traced global illumination pipeline** by Rebta. This documentation currently covers only the xStarbound-specific additions; see `$xSBassets/client.config.patch` for sample shader configs. Any parameters not explained below are OpenStarbound/Asterbound-style parameters.
 
 ---
 
-## 1. Pipeline Stages (`stage`)
+## Available shader pipeline stages (`stage`)
 
 Every entry in `/client.config:postProcessLayers` can declare an optional `"stage"` field (default: `"postWorld"`):
 
@@ -18,11 +18,25 @@ Every entry in `/client.config:postProcessLayers` can declare an optional `"stag
 | `"postForeground"` | After foreground tiles, entities, and front particles; before nametags/bars | Volumetric god-rays, world-space distortion, weather collisions  |
 | `"postWorld"`      | After all world rendering; before UI (default)                              | fake HDR bloom, tone-mapping, CRT, color grading, screen effects |
 
-In-world stages automatically restore the `"world"` shader and `"world"` framebuffer after executing. For mod compatibility with OpenStarbound shaders, framebuffer references to `"main"` automatically alias to `"world"`.
+In-world stages automatically restore the `"world"` shader and `"world"` framebuffer after executing. Each layer entry also supports two optional conditional execution keys:
+
+- `"configFlag"`: Name of a boolean key in `xclient.config` (defaults to `true` if absent); the layer is skipped when `false`.
+- `"onlyWhenGlobalTrue"`: Name of a global shader parameter (such as `"staticCacheDirty"`); the layer only runs on frames where that parameter evaluates to true/non-zero.
+
+### OpenStarbound/Asterbound shader mod compatibility
+
+Existing OpenStarbound/Asterbound post-process shader mods (such as Bott's Bloom or AR's Shaders Pack) work out of the box on xStarbound v5.0+:
+
+- **`/rendering/opengl.config` patching**: Patches targeting `/rendering/opengl.config` are automatically merged into `/rendering/opengl20.config` at shader load time.
+- **`"main"` framebuffer aliasing**: References to `"main"` in `frameBuffer`, `frameBufferTextures`, `blitFrameBuffer`, or `/rendering/opengl.config` patches automatically alias to `"world"`.
+- **`"hdr"` framebuffer modes**: `"hdr": "FromSetting"`, `"Enabled"`, `"Disabled"`, and boolean values are supported natively on framebuffers (allocating `RGBA16F` when HDR is active and no explicit `"format"` is specified). This is only basic HDR framebuffer support; don't expect extra niceties.
+- **Lazy double-buffering**: Effects that read from and write to the same framebuffer automatically allocate an alt attachment if `"double": true` wasn't declared.
+- **Minimal `basic.vert`**: `/rendering/effects/basic.vert` is kept identical to OpenStarbound's minimal vertex shader (`gl_Position = vec4(vertexPosition, 0.0, 1.0);`) so existing screen-space shaders have zero overhead or varying mismatches.
+- **Per-effect error isolation**: If an individual post-process effect fails to load or compile, xClient logs a warning and skips it instead of crashing startup.
 
 ---
 
-## 2. Built-in World-Space Uniforms
+## 2. Built-in world-space uniforms
 
 Any shader (vertex or fragment) that declares any of the uniforms below receives them automatically every frame without listing them in `effectParameters`:
 
@@ -43,6 +57,7 @@ uniform vec2 prevWorldScreenSize;   // Previous frame viewport size in world til
 uniform vec2 worldSize;             // World dimensions in tiles (X wraps horizontally)
 
 uniform float worldTime;            // Continuous world time in seconds
+uniform float time;                 // Alias of worldTime for OpenStarbound shader compatibility
 uniform float timeOfDay;            // Normalized time of day [0, 1)
 uniform float dayCycle;             // Sky cycle phase: 0=dawn, 1=noon, 2=dusk, 3=midnight
 uniform float dayLevel;             // Daylight factor [0=midnight, 1=midday]
@@ -62,7 +77,9 @@ uniform vec2 tileGridOrigin;        // World tile coordinate of texel (0,0) in t
 uniform vec2 tileGridSize;          // Size in tiles of the GPU tile buffers (viewport + 32-tile border)
 uniform vec2 tileGridOriginDelta;   // Integer tile shift of tileGridOrigin since previous frame
 uniform vec2 lightGridSize;         // Cluster grid dimensions (ceil(tileGridSize / 4)) for worldLightGrid
-uniform int lightCount;             // Active lights uploaded to worldLights (0..128)
+uniform int lightCount;             // Active dynamic lights uploaded to worldLights (0..128)
+uniform int staticLightCount;       // Active static object lights uploaded to worldStaticLights (0..256)
+uniform bool staticCacheDirty;      // True on frames when ptStaticDirect must be rebuilt
 
 uniform bool fancyLightingEnabled;  // True when path-traced lighting is active
 uniform bool hasTilePreview;        // True when Matter Manipulator / Paint Tool / placement tile previews are active
@@ -72,7 +89,7 @@ uniform int renderLayer;            // Current world render layer ID
 uniform int tileRenderLayer;        // 0 = non-tile/entities, 1 = background tiles, 2 = foreground/midground tiles
 ```
 
-Fullscreen effects using `basic.vert` also automatically receive:
+Fullscreen effects that only need screen coordinates should use `basic.vert` (kept minimal and compatible with existing OpenStarbound post-process shaders). Fullscreen effects that want world-space UVs and tile coordinates should use `worldspace.vert`, which provides:
 
 ```glsl
 in vec2 fragmentUv;            // Normalized [0, 1] viewport UV
@@ -83,7 +100,7 @@ And `world.vert` passes both `fragmentScreenUv` and `fragmentWorldPosition` into
 
 ---
 
-## 3. GPU World-Space Data Textures
+## GPU world-space data textures
 
 Declared in `/rendering/opengl20.config` and updated every frame:
 
@@ -112,17 +129,20 @@ Declared in `/rendering/opengl20.config` and updated every frame:
   - `RGB`: Tool preview highlight tint color (Matter Manipulator, Paint Tool, background block placement).
   - `A`: `1.0` on highlighted preview tiles, `0.0` elsewhere.
 - **`worldLights`** (`RGBA32F`, `4 x max(1, lightCount)`):
+  - Dynamic lights (moving entities, flickering torches, particles, and active lights not promoted to the static cache):
   - `texelFetch(worldLights, ivec2(0, i), 0)`: `(gridPos.x, gridPos.y, radius, flags)` (`0=Spread, 1=Point, 2=PointAsSpread, 3=Particle`)
   - `texelFetch(worldLights, ivec2(1, i), 0)`: `(color.r, color.g, color.b, maxIntensity)`
   - `texelFetch(worldLights, ivec2(2, i), 0)`: `(beamDir.x, beamDir.y, pointBeam, beamAmbience)`
   - `texelFetch(worldLights, ivec2(3, i), 0)`: `(emitterRadius, falloffPower, areaHalf.x, areaHalf.y)` (`areaHalf > 0` indicates a coalesced extended area emitter box centered at `gridPos`)
+- **`worldStaticLights`** (`RGBA32F`, `4 x max(1, staticLightCount)`):
+  - Static lights emitted by stationary world `Object` entities that have remained unchanged for at least 2 frames; uses the exact same 4-texel-per-light layout as `worldLights` and feeds the world-locked `ptStaticDirect` cache.
 - **`worldLightGrid`** (`RGBA32F`, `(lightGridSize.x * 4) x lightGridSize.y`):
   - 4×4-tile spatial acceleration grid storing up to 16 dominant `worldLights` indices per cluster (`-1.0` sentinel for empty slots); bits `0..7` store the light index and bits `8..15` store an 8-neighbor open-air eviction mask (L, R, D, U, LL, LR, UL, UR) for seamless cluster-border fade-out:
   - `texelFetch(worldLightGrid, ivec2(cx * 4 + 0..3, cy), 0)`: packed light slots `0..15`
 
 ---
 
-## 4. GLSL `#include`, `#define`, Blend Modes, and Framebuffer Options
+## GLSL `#include`, `#define`, Blend Modes, and framebuffer options
 
 ### `#include` and `defines`
 
@@ -164,7 +184,7 @@ When an effect samples an MSAA framebuffer (like `"world"`) via `frameBufferText
 
 ---
 
-## 5. Custom Optical Material Properties for Mods
+## Custom optical material properties for mods
 
 Mods can customize how light penetrates, tints, and bounces off any block or liquid by:
 
@@ -184,12 +204,26 @@ Mods can customize how light penetrates, tints, and bounces off any block or liq
 
 ---
 
-## 6. Built-in Path-Traced Spectral Global Illumination Pipeline
+## Shader menu parameters (`/client.config:postProcessGroups`)
 
-Controlled by `"pathTracedLighting"` (default `false`, synced with **Graphics → PATH-TRACED LIGHT** and **Shaders → Path-Traced GI**), falling back cleanly to xStarbound's classic lighting (preserving `tileLightMap` and custom `param1..param6` color adjustments in both modes) when disabled:
+In addition to OpenStarbound's `"slider"` and `"select"` parameter types, xStarbound's **Shaders** menu supports:
 
-1. **`lighting` stage**: `pt_direct` (tile-grid infinite-bounce GI cache) → `pt_trace` (1/3-res Beer-Lambert spectral path tracer with window diffusion & sloped geometry) → `pt_temporal` (world-space reprojection & YCoCg variance clamp) → `pt_denoise` (edge-preserving cross-bilateral filter).
+- **`"checkbox"` / `"toggle"`**: Boolean toggle rendered as a standard checkbox (`0`/`1` or `false`/`true`).
+- **`"configKey"`** (group-level): Optional `xclient.config` boolean key synchronized with the group's enabled toggle (used by `fancyLighting` → `"pathTracedLighting"`).
+
+---
+
+## Built-in path-traced lighting (via a spectral global illumination pipeline)
+
+The new lighting system by @Rebta, using LLM-generated code. Controlled by `"pathTracedLighting"` (default `false`, synced with **Graphics → PATH-TRACED LIGHT** and **Shaders → Path-Traced GI**). Falls back to retail lighting when disabled. An overview of the rendering stages used by the new pipeline (especially for maintainers and modders):
+
+1. **`lighting` stage**:
+   - `pt_static` _(conditional via `"onlyWhenGlobalTrue": "staticCacheDirty"`)_: World-locked 4× tile-resolution static direct light cache (`ptStaticDirect`) for stationary `Object` lights; zero static DDA ray cost on steady frames, rebuilt only when the 16-tile snapped grid shifts, world tiles/static lights change, or relevant shader sliders change. Independently toggleable between full DDA and simplified occlusion (`ptSimplifiedStaticLighting`).
+   - `pt_direct`: Tile-grid dynamic direct lighting + multi-bounce GI cache (`ptDirect` MRT) compositing cached `ptStaticDirect` with dynamic lights (configurable via `ptSimplifiedLighting`, plus optional soft-max `ptPreventOverlighting` to stop clustered light sources from blowing out) and far-field enclosure bounce (`ptGiReach`).
+   - `pt_trace`: 1/3-res Beer-Lambert spectral path tracer with window diffusion, enclosure bounce reach (`ptGiReach`), and sloped tile geometry.
+   - `pt_temporal`: World-space reprojection & YCoCg variance clamping.
+   - `pt_denoise`: Edge-preserving cross-bilateral filter.
 2. **`preWorld` stage**: `sky_atmo` (Rayleigh/Mie sunset & sunrise scattering, daytime fake HDR sky glow, and Moon halo locked onto Starbound's real orbiters).
 3. **`postParallax` stage**: `bg_depth` (depth-of-field blur strictly on distant parallax & sky layers, keeping background props & wall tiles pixel-crisp).
 4. **`world` shader**: Bicubic `ptLightMap` sampling + per-pixel normal-map relief & material-aware specular highlights.
-5. **`postWorld` stage**: `pt_shafts` (1/3-res hybrid world-space window/cave/Snell-refracted underwater shafts + sky-gated solar crepuscular god rays) → `pt_post` (gentle peripheral edge blur, dual-ring fake HDR bloom, full-res masked light-shaft compositing, and soft filmic tone-mapping).
+5. **`postWorld` stage**: `pt_shafts` (1/3-res hybrid world-space window/cave/Snell-refracted underwater shafts with angle-independent calm dust drift, configurable `ptShaftLength`, and sky-gated solar crepuscular god rays) → `pt_post` (gentle peripheral edge blur, dual-ring fake HDR bloom, full-res masked light-shaft compositing, and soft filmic tone-mapping).

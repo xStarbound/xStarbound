@@ -23,6 +23,10 @@ LuaCallbacks LuaBindings::makeMovementControllerCallbacks(MovementController* mo
     entity.checkSmuggle();
     return movementController->collisionPoly().boundBox();
   });
+  callbacks.registerCallback("collisionArea", [movementController, entity]() -> float {
+    entity.checkSmuggle();
+    return movementController->collisionPoly().convexArea();
+  });
   callbacks.registerCallbackWithSignature<PolyF>(
       "collisionPoly", LUA_BIND_PROXY(entity, &MovementController::collisionPoly, movementController));
   callbacks.registerCallbackWithSignature<Vec2F>("position", LUA_BIND_PROXY(entity, &MovementController::position, movementController));

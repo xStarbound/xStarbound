@@ -57,13 +57,14 @@ If only `beginOrEnd` is specified, returns a list of all loaded assets whose ass
 
 ---
 
-#### `List<AssetPath<>>` assets.sourcePaths(`FilePath` sourcePath)
+#### `Maybe<List<AssetPath<>>>` assets.sourcePaths(`FilePath` sourcePath)
 
-> **This callback is xStarbound-only. However, there is an identically named OpenStarbound callback that is actually equivalent to xStarbound's `assets.sources` below; consider an `if xsb then` check to prevent unexpected behaviour on OpenStarbound.**
+#### `Variant<List<FilePath>, Map<FilePath, JsonObject>>` assets.sourcePaths([`bool` withMetadata])
 
-Returns a list of _asset paths_ for all asset files in the specified asset source. Ignores the metadata file.
+> **The `FilePath` overload is xStarbound-only. Starting in xStarbound v4.8+, passing `nil` or a `bool` matches OpenStarbound's and Asterbound's `assets.sourcePaths(withMetadata)` behaviour.**
 
-If invoked in a preprocessor script from a given asset source, files added or removed by that script will _not_ be listed since the new memory asset source isn't yet finalised.
+- When passed a `FilePath` (`String`): returns a list of _asset paths_ for all asset files in the specified asset source (ignoring the metadata file), or `nil` if the source is not found. Files added or removed by the current preprocessor script are not listed until its memory asset source is finalised.
+- When called with no argument or a `bool` (`withMetadata`): returns a list of all loaded asset source paths (same as `assets.sources()`), or, if `withMetadata` is `true`, a table mapping each asset source path to its metadata `JsonObject`.
 
 Analogous to `root.assetSourcePaths`; see `$docs/lua/root.md` for more details.
 
@@ -71,34 +72,11 @@ Analogous to `root.assetSourcePaths`; see `$docs/lua/root.md` for more details.
 
 #### `List<FilePath>` assets.sources()
 
-> **`assets.sources` is only available on xStarbound. The OpenStarbound equivalent is `assets.sourcePaths` (not to be confused with the _functionally different_ xStarbound callback above!), which has an optional boolean parameter (that returns a metadata map) ignored by xStarbound.**
+> **`assets.sources` is only available on xStarbound. On OpenStarbound and xStarbound v5.0+, `assets.sourcePaths([withMetadata])` can be used instead.**
 
 Returns a list of _filesystem paths_ to all asset sources detected by the game, regardless of whether they're loaded. Does not include memory asset sources.
 
-Analogous to `root.assetSources` on xStarbound and `root.assetSourcePaths` on OpenStarbound and StarExtensions; see `$docs/lua/root.md` for more details.
-
-**Notes:** To emulate OpenStarbound's `assets.sourcePaths` callback on xStarbound while retaining OpenStarbound compatibility, add the following code at the beginning of any preprocessor scripts that use this callback (since `require` is not available in the preprocessor on OpenStarbound):
-
-```lua
-function sourcePaths(withMetadata)
-    if xsb then
-        if withMetadata then
-            local assetSources = assets.sources()
-            local returnValue = jobject{}
-            for _, source in ipairs(assetSources) do
-                returnValue[source] = assets.sourceMetadata(source)
-            end
-            return returnValue
-        else
-            return assets.sources()
-        end
-    else
-        return assets.sourcePaths(withMetadata)
-    end
-end
-```
-
-... and replace all `assets.sourcePaths` calls in those scripts with `sourcePaths`.
+Analogous to `root.assetSources` on xStarbound and `root.assetSourcePaths` on xStarbound v5.0+, Asterbound and OpenStarbound; see `$docs/lua/root.md` for more details.
 
 ---
 
@@ -106,7 +84,7 @@ end
 
 #### `Maybe<FilePath>` assets.source(`RawAssetPath` path)
 
-> **`assets.source` is only available on xStarbound. `assets.origin` is available on xStarbound and OpenStarbound v0.1.9+.**
+> **`assets.source` is only available on xStarbound. `assets.origin` is available on xStarbound, Asterbound and OpenStarbound v0.1.9+.**
 
 Returns the filesystem path to the asset source for a _loaded_ asset.
 
@@ -405,7 +383,7 @@ The following asset file extensions are recognised by the engine:
 - Effect source configs: `effectsource`
 - Command macros: `macros`
 - Recipes: `recipe`
-- Bind configs: `binds` (xClient, OpenStarbound or StarExtensions)
+- Bind configs: `binds` (xClient, Asterbound or OpenStarbound; ignored on retail)
 
 The following patch extensions are recognised by the engine during asset preprocessing:
 

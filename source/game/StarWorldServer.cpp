@@ -1521,6 +1521,10 @@ void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
     pair.second->outgoingPackets.append(make_shared<WorldLayoutUpdatePacket>(layoutJson));
 }
 
+Maybe<String> WorldServer::weather() const {
+  return m_weather.weather();
+}
+
 // From Mofurka.
 void WorldServer::setWeatherIndex(size_t weatherIndex, bool force) {
   m_weather.setWeatherIndex(weatherIndex, force);

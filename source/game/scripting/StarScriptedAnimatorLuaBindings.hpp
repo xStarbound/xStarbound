@@ -20,6 +20,22 @@ LuaCallbacks LuaBindings::makeScriptedAnimatorCallbacks(const NetworkedAnimator*
   auto parent = GameObjectRegistry::smuggleWrap(lifetimePtr);
 
   callbacks.registerCallback("animationParameter", getParameter);
+  callbacks.registerCallback("animationState", [animator, parent](String const& stateType) -> String {
+    parent.checkSmuggle();
+    return animator->state(stateType);
+  });
+  callbacks.registerCallback("hasTransformationGroup", [animator, parent](String const& transformationGroup) -> bool {
+    parent.checkSmuggle();
+    return animator->hasTransformationGroup(transformationGroup);
+  });
+  callbacks.registerCallback("flipped", [animator, parent]() -> bool {
+    parent.checkSmuggle();
+    return animator->flipped();
+  });
+  callbacks.registerCallback("flippedRelativeCenterLine", [animator, parent]() -> float {
+    parent.checkSmuggle();
+    return animator->flippedRelativeCenterLine();
+  });
   callbacks.registerCallback("partPoint", [animator, parent](String const& partName, String const& propertyName) {
     parent.checkSmuggle();
     return animator->partPoint(partName, propertyName);

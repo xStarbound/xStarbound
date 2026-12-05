@@ -120,48 +120,38 @@ Returns the assets digest, a hash of all the loaded assets. This hash is used by
 
 #### `List<FilePath>` root.assetSources()
 
-> **Only available on xStarbound. The equivalent on StarExtensions and OpenStarbound is `root.assetSourcePaths` (not to be confused with the _functionally different_ xStarbound callback below!), which has an optional boolean parameter (that returns a metadata map) ignored by xStarbound.**
+> **Only available on xStarbound. On OpenStarbound, Asterbound, and xStarbound v5.0+, `root.assetSourcePaths([withMetadata])` can be used instead.**
 
 Returns a list of _filesystem paths_ for all loaded asset sources. If the game loads any assets created by preprocessor scripts, file paths to any asset sources that contained those scripts, with `::onLoad` (for any assets created by on-load scripts) or `::postLoad` (for any assets created by post-load scripts), will be added to this list.
 
 Analogous to `assets.sources`; see `$docs/lua/assets.md` for more details.
 
-**Note:** `root.assetSourcePaths` on StarExtensions and OpenStarbound has an optional boolean parameter which if `true`, returns a `JsonObject<Json>` where each key is the file path and each value is the metadata. To get metadata for a given asset source in xStarbound, use `root.assetSourceMetadata`. To emulate OpenStarbound's `root.assetSourcePaths` callback, add the following code to the beginning of any script expecting that callback or to a `require`'d script used by any such scripts:
-
-```lua
-function assetSourcePaths(withMetadata)
-    if xsb then
-        if withMetadata then
-            local assetSources = root.assetSources()
-            local returnValue = jobject{}
-            for _, source in ipairs(assetSources) do
-                returnValue[source] = root.assetSourceMetadata(source)
-            end
-            return returnValue
-        else
-            return root.assetSources()
-        end
-    else
-        return root.assetSourcePaths(withMetadata)
-    end
-end
-```
-
 ---
 
-#### `List<AssetPath<>>` root.assetSourcePaths(`FilePath` sourcePath)
+#### `Maybe<List<AssetPath<>>>` root.assetSourcePaths(`FilePath` sourcePath)
 
-> **This functionality is only available on xStarbound. However, there is an identically named OpenStarbound/StarExtensions callback that is actually equivalent to xStarbound's `root.assetSources` above; consider an `if xsb then` check to prevent unexpected behaviour on OpenStarbound/StarExtensions.**
+#### `Variant<List<FilePath>, Map<FilePath, JsonObject>>` root.assetSourcePaths([`bool` withMetadata])
 
-Returns a list of _asset paths_ for all asset files in the specified asset source. Ignores the metadata file.
+> **The `FilePath` overload is xStarbound-only. Starting in xStarbound v5.0+, passing `nil` or a `bool` matches OpenStarbound's and Asterbound's `root.assetSourcePaths(withMetadata)` behaviour.**
+
+- When passed a `FilePath` (`String`): returns a list of _asset paths_ for all asset files in the specified asset source (ignoring the metadata file), or `nil` if the source is not found.
+- When called with no argument or a `bool` (`withMetadata`): returns a list of all loaded asset source paths, or, if `withMetadata` is `true`, a table mapping each asset source path to its metadata `JsonObject`.
 
 Analogous to `assets.sourcePaths`; see `$docs/lua/assets.md` for more details.
 
 ---
 
+#### `List<AssetPath<>>` root.assetsScan(`String` beginOrEnd, [`String` end])
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+If both `beginOrEnd` and `end` are specified, returns a list of all loaded assets whose paths begin with `beginOrEnd` and end with `end`. If only `beginOrEnd` is specified, returns all assets whose paths end with `beginOrEnd`. Analogous to `assets.scan`.
+
+---
+
 #### `List<AssetPath<>>` root.assetsByExtension(`String` extension)
 
-> **Only available on xStarbound, OpenStarbound and StarExtensions.**
+> **Only available on xStarbound, Asterbound and OpenStarbound.**
 
 Returns a list of all assets that have a given file extension. Extension matches are case-insensitive; any initial period in the specified extension is optional.
 
@@ -173,7 +163,7 @@ Analogous to `assets.byExtension`; see `$docs/lua/assets.md` for more details.
 
 #### `Maybe<FilePath>` root.assetOrigin(`RawAssetPath` assetPath)
 
-> **`root.assetSource` is only available on xStarbound. `root.assetOrigin` is available on xStarbound, OpenStarbound and StarExtensions.**
+> **`root.assetSource` is only available on xStarbound. `root.assetOrigin` is available on xStarbound, Asterbound and OpenStarbound.**
 
 Returns the filesystem path to the asset source containing the loaded version of the asset at the specified asset path, or `nil` if no asset exists at that path; passing a path containing a subpath or directives will result in a `nil` return.
 
@@ -185,7 +175,7 @@ Analogous to `assets.source` and `assets.origin`; see `$docs/lua/assets.md` for 
 
 #### `Json` root.assetPatches(`RawAssetPath` assetPath)
 
-> **Only available on xStarbound v3.4.2+, StarExtensions and OpenStarbound.**
+> **Only available on xStarbound v3.4.2+, Asterbound and OpenStarbound.**
 
 Returns a list of asset patches for the specified asset, or `nil` if the asset doesn't exist. The list has the following format:
 
@@ -312,7 +302,7 @@ Consider using `root.assetExists` to avoid unnecessary error handling.
 
 #### `Image` root.image(`AssetPath<Image, Directives>` assetPath)
 
-> **`root.image` is only available on xStarbound, while `root.assetImage` is available on xStarbound v4.5.2.5+, OpenStarbound v0.1.15+ and oSBM v1.1+.**
+> **`root.image` is only available on xStarbound, while `root.assetImage` is available on xStarbound v4.5.2.5+, Asterbound, OpenStarbound v0.1.15+ and oSBM v1.1+.**
 
 Returns the specified asset file as an `Image` object, if it exists, is a valid image and any frame specifier is valid for it. Otherwise, it logs an uncatchable warning and returns an `Image` object based on `/assetmissing.png` without a frame specifier but with any directives applied. Throws an error if an invalid path is specified.
 
@@ -472,7 +462,7 @@ Returns true if the given item's tags include the specified tag and false otherw
 
 #### `JsonArray` root.allRecipes([`StringList` groups])
 
-> **This callback is available only on xStarbound v3.4.2+ and OpenStarbound. Additionally, only xStarbound v3.4.2+ supports the `groups` parameter.**
+> **This callback is available only on xStarbound v3.4.2+, Asterbound and OpenStarbound. Additionally, only xStarbound v3.4.2+ supports the `groups` parameter.**
 
 Returns a list of item recipes of the following format:
 
@@ -518,7 +508,7 @@ Generates an item from the specified descriptor, level and seed and returns a JS
 
 #### `Maybe<AssetPath<>>` root.itemFile(`String` itemName)
 
-> **This callback is available only on xStarbound v3.4.2+ and OpenStarbound.**
+> **This callback is available only on xStarbound v3.4.2+, Asterbound and OpenStarbound.**
 
 Returns the asset path for the item's config file, or `nil` if no such item exists in the assets.
 
@@ -560,7 +550,7 @@ Returns a randomly generated name using the specified name gen config and seed.
 
 Returns the JSON configuration of the specified quest template, or nil if the specified quest template does not exist.
 
-> **Note:** Specifying a non-existent quest config causes an immediate crash on retail Starbound (due to a bug) and throws an error on OpenStarbound instead of returning nil.
+> **Note:** Specifying a non-existent quest config causes an immediate crash on retail Starbound (due to a bug) and throws an error on OpenStarbound and Asterbound instead of returning nil.
 
 ---
 
@@ -612,7 +602,7 @@ Returns the configured health value for the specified material.
 
 #### `Json` root.materialConfig(`MaterialId` materialId)
 
-> **The `MaterialId` variant of this callback is available only on xStarbound v4.2.0.6+ and OpenStarbound v0.1.15+.**
+> **The `MaterialId` variant of this callback is available only on xStarbound v4.2.0.6+, Asterbound and OpenStarbound v0.1.15+.**
 
 Returns a JSON object containing the `path` and base `config` for the specified material if it is a real material, or `nil` if it is a metamaterial or invalid. A `MaterialId` is an integer material ID as specified in the material's config file or in the metamaterial config file.
 
@@ -622,7 +612,7 @@ Returns a JSON object containing the `path` and base `config` for the specified 
 
 #### `Json` root.modConfig(`ModId` modId)
 
-> **The `ModId` variant of this callback is available only on xStarbound v4.2.0.6+ and OpenStarbound v0.1.15+.**
+> **The `ModId` variant of this callback is available only on xStarbound v4.2.0.6+, Asterbound and OpenStarbound v0.1.15+.**
 
 Returns a JSON object containing the `path` and base `config` for the specified mod if it is a real mod, or `nil` if it is a metamod or invalid. A `ModId` is an integer material mod ID as specified in the material mod's config file or in the metamaterial config file.
 
@@ -650,7 +640,7 @@ Returns the numeric ID of the liquid with the given name.
 
 #### `Json` root.monsterConfig(`String` monsterType)
 
-> **Only available on xStarbound v4.3.1+ and OpenStarbound v0.1.15+.**
+> **Only available on xStarbound v4.3.1+, Asterbound and OpenStarbound v0.1.15+.**
 
 Returns the configuration for the given monster type, or `nil` if that monster type does not exist. The returned object has the following template:
 
@@ -680,7 +670,7 @@ Returns the configuration for the given monster type, or `nil` if that monster t
 }
 ```
 
-> **OpenStarbound note:** On OpenStarbound, this callback throws an error instead of returning `nil` if the specified status effect doesn't exist. Use `pcall` for cross-mod compatibility.
+> **OpenStarbound/Asterbound note:** On OpenStarbound and Asterbound, this callback throws an error instead of returning `nil` if the specified status effect doesn't exist. Use `pcall` for cross-fork compatibility.
 
 ---
 
@@ -705,6 +695,22 @@ Returns the configured base movement parameters for the specified monster type.
 #### `Json` root.createBiome(`String` biomeName, `unsigned` seed, `float` verticalMidPoint, `float` threatLevel)
 
 Generates a biome with the specified name, seed, vertical midpoint and threat level, and returns a JSON object containing the configuration for the generated biome.
+
+---
+
+#### `Json` root.biomeConfig(`String` biomeName)
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+Returns the raw biome configuration entry (`{ path = ..., name = ..., config = ... }`) for the specified biome type.
+
+---
+
+#### `Json` root.speciesConfig(`String` speciesName)
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+Returns the JSON configuration of the specified `.species` definition.
 
 ---
 
@@ -742,6 +748,22 @@ Returns the path within assets from which the specified tree foliage type was lo
 
 ---
 
+#### `Json` root.treeStemConfig(`String` stemName)
+
+> **Only available on xStarbound v5.0, Asterbound and OpenStarbound.**
+
+Returns the configuration entry (`{ path = ..., config = ... }`) for the specified tree stem type.
+
+---
+
+#### `Json` root.treeFoliageConfig(`String` foliageName)
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+Returns the configuration entry (`{ path = ..., config = ... }`) for the specified tree foliage type.
+
+---
+
 #### `Collection` root.collection(`String` collectionName)
 
 Returns the metadata for the specified collection.
@@ -757,6 +779,14 @@ Returns a list of collectables for the specified collection.
 #### `String` root.elementalResistance(`String` elementalType)
 
 Returns the name of the stat used to calculate elemental resistance for the specified elemental type.
+
+---
+
+#### `String` root.elementalType(`String` damageKindName)
+
+> **Only available on xStarbound v5.0+, Asterbound and OpenStarbound.**
+
+Returns the elemental type name associated with the specified damage kind.
 
 ---
 
@@ -779,7 +809,7 @@ Loads a configured behaviour, initialises it and returns the behaviour state as 
 
 #### `JsonObject` root.effectConfig(`String` statusEffectName)
 
-> **Only available on xStarbound v3.7.4+ and OpenStarbound v0.1.15+.**
+> **Only available on xStarbound v3.7.4+, Asterbound and OpenStarbound v0.1.15+.**
 
 Returns the configuration for the given unique status effect. If the status effect doesn't exist, this callback returns `nil`. The returned object has the following template:
 
@@ -798,45 +828,45 @@ Returns the configuration for the given unique status effect. If the status effe
 }
 ```
 
-> **OpenStarbound note:** On OpenStarbound, this callback throws an error instead of returning `nil` if the specified status effect doesn't exist. Use `pcall` for cross-mod compatibility.
+> **OpenStarbound/Asterbound note:** On OpenStarbound and Asterbound, this callback throws an error instead of returning `nil` if the specified status effect doesn't exist. Use `pcall` for cross-fork compatibility.
 
 ---
 
 #### `Json` root.getConfiguration(`String` key)
 
-> **Only available on xStarbound, OpenStarbound and StarExtensions.**
+> **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Gets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to get the value of `"title"`, since that may contain server login info. On OpenStarbound and StarExtensions, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Gets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to get the value of `"title"`, since that may contain server login info. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
 
 ---
 
 #### `Json` root.getConfigurationPath(`String` path)
 
-> **Only available on xStarbound, OpenStarbound and StarExtensions.**
+> **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Gets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to get the value of `"/title"` or anything inside it, since that may contain server login info. On OpenStarbound and StarExtensions, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Gets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to get the value of `"/title"` or anything inside it, since that may contain server login info. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
 
 ---
 
 #### `Json` root.setConfiguration(`String` key)
 
-> **Only available on xStarbound, OpenStarbound and StarExtensions.**
+> **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Sets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, for obvious reasons. On OpenStarbound and StarExtensions, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Sets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, for obvious reasons. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
 
 ---
 
 #### `Json` root.setConfigurationPath(`String` path)
 
-> **Only available on xStarbound, OpenStarbound and StarExtensions.**
+> **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Sets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to set the value of `"/safeScripts"` or anything inside it, for obvious reasons. On OpenStarbound and StarExtensions, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Sets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to set the value of `"/safeScripts"` or anything inside it, for obvious reasons. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
 
 ---
 
 ## Mod storage
 
-> **This feature and its associated bindings by @LumiKalt are only available on xStarbound v4.6+ and OpenStarbound v0.1.16+.**
+> **This feature and its associated bindings by @LumiKalt are only available on xStarbound v4.6+, Asterbound and OpenStarbound v0.1.16+.**
 
 A mod can keep data between sessions with `root.getModStorage` and the functions next to it. This is a key/value store that is private to the mod and works with `safeScripts` on, so a mod does not need to turn the sandbox off to save its settings or progress.
 

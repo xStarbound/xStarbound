@@ -56,6 +56,7 @@ private:
     PostProcessGroup* group;
     RenderStage stage = RenderStage::PostWorld;
     Maybe<String> configFlag;
+    Maybe<String> onlyWhenGlobalTrue;
   };
 
   String preprocessShaderSource(AssetsConstPtr const& assets, String const& sourcePath, String const& source, JsonObject const& defines, Set<String>& includedPaths) const;
@@ -151,6 +152,7 @@ private:
   StringMap<PostProcessGroup> m_postProcessGroups;
   List<PostProcessLayer> m_postProcessLayers;
   StringMap<size_t> m_labelledPostProcessLayers;
+  bool m_forceStaticCacheRebuild = true;
 };
 
 }

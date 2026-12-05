@@ -128,7 +128,7 @@ LuaCallbacks LuaBindings::makeUtilityCallbacks() {
   callbacks.registerCallback("jsonEqual", [](Json const& a, Json const& b) { return a == b; });
   callbacks.registerCallback("jsonQuery", [](Json const& json, String const& path, Json const& def) { return json.query(path, def); });
   callbacks.registerCallback("parseJson", [](String const& jsonStr) -> Json { return Json::parseJson(jsonStr); });
-  // FezzedOne: For StarExtensions compatibility.
+  // FezzedOne: For legacy compatibility.
   callbacks.registerCallback("jsonFromString", [](String const& jsonStr) -> Json { return Json::parseJson(jsonStr); });
   callbacks.registerCallback("makeRandomSource", [](Maybe<uint64_t> seed) { return seed ? RandomSource(*seed) : RandomSource(); });
   callbacks.registerCallback("makePerlinSource", [](Json const& config) { return PerlinF(config); });

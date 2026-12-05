@@ -185,7 +185,7 @@ You can disable handling non-local messages of this type for a given player on x
 
 #### `void` `"newChatMessage"` [player] (`Json` message)
 
-**`"chatMessage"` is available only on xStarbound. `"newChatMessage"` is available on xStarbound and StarExtensions.**
+**`"chatMessage"` and `"newChatMessage"` are only available on xStarbound. `"newChatMessage"` exists for compatibility with legacy mods.**
 
 xClient's engine sends this message locally to the primary player whenever a chat message is received, but may also be sent non-locally.
 
@@ -207,7 +207,7 @@ jobject{
 }
 ```
 
-The format of `"newChatMessage"`'s argument is as follows (for compatibility with StarExtensions mods):
+The format of `"newChatMessage"`'s argument is as follows (for compatibility with legacy mods):
 
 ```lua
 jobject{
@@ -227,7 +227,7 @@ You can disable handling non-local messages of this type for a given player on x
 
 #### `Json` `commandName` [player] (`String` chatArguments)
 
-**Available only on xStarbound, OpenStarbound and StarExtensions.**
+**Available only on xStarbound, Asterbound and OpenStarbound.**
 
 xClient's engine sends this message locally to all players whenever the associated slash command, where `commandName` is the slash command before any whitespace, is sent. E.g., a `/foo` command in the chatbox will invoke the handler `"/foo"` if one is found.
 

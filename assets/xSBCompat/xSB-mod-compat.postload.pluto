@@ -541,7 +541,7 @@ xpcall(|| -> do
 
     local rulerScript = assets.bytes(rulerScriptPath)
     local rulerScriptPatch = [==[
-        local starExtensions = true -- Fool the mod script into thinking it's running on StarExtensions.
+        local starExtensions = true -- Fool the mod script into thinking it's running on a legacy DLL mod.
     ]==] .. "\n"
     assets.add(rulerScriptPath, rulerScriptPatch .. rulerScript)
 
@@ -562,7 +562,7 @@ xpcall(|| -> do
 
     local limitedLivesScript = assets.bytes(limitedLivesScriptPath)
     local limitedLivesScriptPatch = [==[
-        local starExtensions = true -- Fool the mod script into thinking it's running on StarExtensions.
+        local starExtensions = true -- Fool the mod script into thinking it's running on a legacy DLL mod.
     ]==] .. "\n"
     assets.add(limitedLivesScriptPath, limitedLivesScriptPatch .. limitedLivesScript)
 
@@ -1042,8 +1042,9 @@ end)
 ::skipBookstorePatch::
 
 --- Compatibility patch for jacob_chou's Advanced Inventory Interaction (and submods) ---
--- Adds an `input.mousePosition` alias for xStarbound's `interface.cursorPosition` and fixes the mod's interface additions disappearing on xClient player swaps
--- (so that `/swap`, `/add` and `/remove` can be used without being stuck with retail inventory sorting).
+-- Fixes the mod's interface additions disappearing on xClient player swaps (so that `/swap`, `/add`
+-- and `/remove` can be used without being stuck with retail inventory sorting). A similar patch is
+-- needed on Asterbound.
 
 if not ("advanced_inventory_interaction" in loadedMods) then goto skipAIIPatch end
 modName = "jacob_chou's Advanced Inventory Interaction"
@@ -1065,7 +1066,6 @@ xpcall(|| -> do
             if (world and world.primaryPlayerUuid() ~= player.uniqueId()) or not world then
                 return
             end
-            input.mousePosition = interface.cursorPosition
         end
         AII_init()
         AII_xSB_Initialised = true
@@ -1101,8 +1101,9 @@ end)
 ::skipAIIPatch::
 
 --- Compatibility patch for Darchon's Improved Inventory Stack Management ---
--- Adds an `input.mousePosition` alias for xStarbound's `interface.cursorPosition` and ensures the mod is aware of xClient player swaps
--- (so that `/swap`, `/add` and `/remove` can be used without the mod's features getting disabled).
+-- Ensures the mod is aware of xClient player swaps (so that `/swap`, `/add` and `/remove`
+-- can be used without the mod's features getting disabled). A similar patch is needed on
+-- Asterbound.
 
 if not ("[oSB] Improved Inventory Stack Management" in loadedMods) then goto skipIISMPatch end
 modName = "Darchon's Improved Inventory Stack Management"
@@ -1124,7 +1125,6 @@ xpcall(|| -> do
             if (world and world.primaryPlayerUuid() ~= player.uniqueId()) or not world then
                 return
             end
-            input.mousePosition = interface.cursorPosition
         end
         local status, errorMsg = pcall(IISM_init)
         if not status then
@@ -1172,7 +1172,6 @@ xpcall(|| -> do
     local IISM_init = init or function() end
 
     function init(...)
-        input.mousePosition = interface.cursorPosition
         IISM_init()
     end
     ]==]
@@ -1451,28 +1450,15 @@ end)
 ::skipPersonaPatch::
 
 --- Compatibility patch for Mofurka/Degranon's StarboundTextboxInterface ---
--- This patch is needed to substitute `input.mousePosition` calls with xStarbound's `interface.cursorPosition`.
--- Unlike most patches, this checks for the specific library scripts and patches them. The patch is required
--- to prevent StarCustomChat and other mods that depend on this library from logging immediate script errors.
--- Also patches a regex to fix an annoying JavaScriptism.
+-- Patches a regex to fix an annoying JavaScriptism that renders the chatbox unusable on xStarbound.
 
 if not assets.exists("/interface/StarboundTextboxInterface/textarea/scripts/textbox.lua") then goto skipSBTextBoxPatch end
 modName = "Mofurka/Degranon's StarboundTextboxInterface [internal mod library]"
 
 xpcall(|| -> do
-    local sbTextboxPatch = [==[
-    ---<< END OF ORIGINAL SCRIPT >>---
-
-    local sbTextBoxInit = init
-    function init(...)
-        input.mousePosition = interface.cursorPosition
-        return sbTextBoxInit(...)
-    end
-    ]==]
-
     for assets.scan("/interface/StarboundTextboxInterface/", ".lua") as scriptPath do
         local script = assets.bytes(scriptPath)
-        assets.add(scriptPath, script:gsub("\"%[\\\\s\\\\S%]%*\"", "\".*\"") .. sbTextboxPatch)
+        assets.add(scriptPath, script:gsub("\"%[\\\\s\\\\S%]%*\"", "\".*\""))
     end
 
     logInfo(modName)
@@ -1483,9 +1469,9 @@ end)
 ::skipSBTextBoxPatch::
 
 --- Compatibility patch for Degranon's StarCustomChat ---
--- Needed to ensure StarCustomChat doesn't screw up connection or entity IDs for xClient clients mastering multiple
--- characters in a few places. Kind of required if you use xDPC with mainline SCC, since xDPC expects correct
--- connection IDs.
+-- Needed to ensure StarCustomChat doesn't screw up connection or entity IDs for xClient and Asterbound clients
+-- mastering multiple characters in a few places. Kind of required if you use xDPC with mainline SCC, since xDPC
+-- expects correct connection IDs.
 
 if not "starcustomchat" in loadedMods then goto skipSCCPatch end
 modName = "Degranon's StarCustomChat"
