@@ -153,6 +153,42 @@ Although this is the server-side equivalent of `chat.send` (see `interface.md`),
 
 Returns the specified client's team UUID if the client is currently in a team; otherwise, it returns `nil`. All members of a given team have the same team UUID. The team UUID is internally used in chat message contexts and other server-side code to verify which clients a given client is teamed up with. Can be used, for example, in a custom player listing command that shows all teams on the server.
 
+#### `bool` universe.scriptedTeamsEnabled()
+
+> **Scripted team management.**
+
+Returns whether `"allowScriptedTeams"` is set to `true` in the server config. All other scripted team callbacks below raise a Lua error if it isn't.
+
+#### `Maybe<String>` universe.createTeam(`ClientId` leaderId)
+
+> **Requires `"allowScriptedTeams": true` in the server config.**
+
+Creates a new team led by the specified client, taking them out of any team they're already in, and returns the new team's UUID. Returns `nil` if the client isn't online or hasn't been registered with the team manager yet (this can take a moment after a client connects). No invitation is sent or needed, and `"secureTeams"` doesn't apply since only server-side scripts can call this. Note that a team left with one or fewer members gets disbanded as soon as anyone leaves it.
+
+#### `bool` universe.addToTeam(`ClientId` clientId, `String` teamUuid)
+
+> **Requires `"allowScriptedTeams": true` in the server config.**
+
+Adds the specified client to the specified team, taking them out of any other team. Returns `true` on success or if the client is already a member, and `false` if the client or team doesn't exist or the team is already at `"maxTeamSize"`. Clients see the change on their next periodic team status update.
+
+#### `bool` universe.removeFromTeam(`ClientId` clientId)
+
+> **Requires `"allowScriptedTeams": true` in the server config.**
+
+Removes the specified client from their current team. Returns `true` if the client was in a team.
+
+#### `bool` universe.setTeamLeader(`ClientId` clientId)
+
+> **Requires `"allowScriptedTeams": true` in the server config.**
+
+Makes the specified client the leader of their current team. Returns `true` if the client was in a team.
+
+#### `Maybe<Json>` universe.teamInfo(`String` teamUuid)
+
+> **Requires `"allowScriptedTeams": true` in the server config.**
+
+Returns `nil` if no such team exists; otherwise returns `{leaderUuid = "...", leader = <ClientId or nil>, members = {{uuid = "...", clientId = <ClientId or nil>}, ...}}`. The leader is included in `members`.
+
 #### `void` universe.warpClient(`ClientId` clientId, `String` warpAction)
 
 > **Available only on xStarbound v4.0+.**
