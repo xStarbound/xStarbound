@@ -44,14 +44,14 @@
       "name" : "fancyLightingBgDepth",
       "stage" : "postParallax",
       "group" : "fancyLighting",
-      "effects" : ["bg_depth"],
+      "effects" : ["bg_depth_h", "bg_depth", "pt_sky_snap"],
       "passes" : 1
     },
     {
       "name" : "fancyLightingPost",
       "stage" : "postWorld",
       "group" : "fancyLighting",
-      "effects" : ["pt_shafts", "pt_post"],
+      "effects" : ["pt_shafts", "pt_shafts_ray", "pt_shafts_blur", "pt_post", "pt_edge_h", "pt_edge_v"],
       "passes" : 1
     }
   ],
@@ -184,18 +184,18 @@
         "ptDepthBlur" : {
           "label" : "Parallax blur",
           "type" : "slider",
-          "range" : [0.0, 2.0],
-          "delta" : 0.05,
+          "range" : [0.0, 10.0],
+          "delta" : 0.1,
           "default" : 1.0,
-          "effects" : ["bg_depth"]
+          "effects" : ["bg_depth_h", "bg_depth"]
         },
         "ptEdgeBlur" : {
           "label" : "Edge lens blur",
           "type" : "slider",
-          "range" : [0.0, 2.0],
-          "delta" : 0.05,
+          "range" : [0.0, 10.0],
+          "delta" : 0.1,
           "default" : 2.0,
-          "effects" : ["pt_post"]
+          "effects" : ["pt_edge_h", "pt_edge_v"]
         },
         "ptNormalStrength" : {
           "label" : "Normal relief intensity",
@@ -238,6 +238,92 @@
           "type" : "checkbox",
           "default" : 1,
           "effects" : ["pt_static", "pt_direct", "pt_trace"]
+        },
+        "ptShaftSun" : {
+          "label" : "Sun light shafts",
+          "type" : "slider",
+          "range" : [0.0, 5.0],
+          "delta" : 0.1,
+          "default" : 1.0,
+          "effects" : ["pt_sky_snap", "pt_shafts", "pt_shafts_ray", "pt_shafts_blur", "pt_post"]
+        },
+        "zPerf01Tracing" : {
+          "label" : "^cyan;[Perf]^reset; Fast GI & shadows",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_trace", "pt_static"]
+        },
+        "zPerf02Denoise" : {
+          "label" : "^cyan;[Perf]^reset; Fast denoise",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_temporal", "pt_denoise"]
+        },
+        "zPerf03Upsample" : {
+          "label" : "^cyan;[Perf]^reset; Fast lightmap",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["world"]
+        },
+        "zPerf04Bloom" : {
+          "label" : "^cyan;[Perf]^reset; Fast bloom & blur",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_post", "bg_depth_h", "bg_depth", "pt_edge_h", "pt_edge_v"]
+        },
+        "zPerf05Caustics" : {
+          "label" : "^cyan;[Perf]^reset; Fast caustics",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_post"]
+        },
+        "zPerf06Shafts" : {
+          "label" : "^cyan;[Perf]^reset; Fast light shafts",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_shafts", "pt_shafts_ray", "pt_shafts_blur"]
+        },
+        "zToggle01Shafts" : {
+          "label" : "^yellow;[Feat]^reset; Light shafts",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_sky_snap", "pt_shafts", "pt_shafts_ray", "pt_shafts_blur", "pt_post"]
+        },
+        "zToggle02GI" : {
+          "label" : "^yellow;[Feat]^reset; Global illumination",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_direct", "pt_trace"]
+        },
+        "zToggle03Bounces" : {
+          "label" : "^yellow;[Feat]^reset; Ray bounces",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_direct", "pt_trace"]
+        },
+        "zToggle04Spectral" : {
+          "label" : "^yellow;[Feat]^reset; Block light tint",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_static", "pt_direct", "pt_trace", "pt_shafts"]
+        },
+        "zToggle05Sky" : {
+          "label" : "^yellow;[Feat]^reset; Sky shaders",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["sky_atmo"]
+        },
+        "zToggle06Bloom" : {
+          "label" : "^yellow;[Feat]^reset; HDR bloom",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_post"]
+        },
+        "zToggle07Blurs" : {
+          "label" : "^yellow;[Feat]^reset; Depth & edge blur",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["bg_depth_h", "bg_depth", "pt_edge_h", "pt_edge_v"]
         }
       }
     }

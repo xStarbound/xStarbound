@@ -1,4 +1,4 @@
-// Rebta's World-Space Shader Library
+// Rebta's World-Space Shader Library (xShade Performance Patch)
 // Include in any fragment or vertex shader via:
 //   #include "/rendering/lib/worldspace.glsl"
 
@@ -123,7 +123,6 @@ vec4 fetchTileShape(ivec2 cell) {
 }
 
 // Evaluate Starbound's 8-bit sloped block corner cut mask at local tile UV (fx, fy) in [0, 1]^2.
-// Returns smooth anti-aliased coverage: 1.0 inside the triangular/chamfered block, 0.0 outside the diagonal cut.
 float evalSlopeMaskCoverage(vec2 localUv, int mask) {
   if (mask == 0)
     return 1.0;
@@ -132,25 +131,23 @@ float evalSlopeMaskCoverage(vec2 localUv, int mask) {
   float fy = localUv.y;
   float d = 1.0;
 
-  // Full 45-degree diagonal cuts (slopeUL, slopeUR, slopeLL, slopeLR)
   if ((mask & 1) != 0)
-    d = min(d, fx - fy);// UL cut -> keep LR triangle
+    d = min(d, fx - fy);
   if ((mask & 2) != 0)
-    d = min(d, 1.0 - fx - fy);// UR cut -> keep LL triangle
+    d = min(d, 1.0 - fx - fy);
   if ((mask & 4) != 0)
-    d = min(d, fx + fy - 1.0);// LL cut -> keep UR triangle
+    d = min(d, fx + fy - 1.0);
   if ((mask & 8) != 0)
-    d = min(d, fy - fx);// LR cut -> keep UL triangle
+    d = min(d, fy - fx);
 
-  // Outer chamfered window/block corners (outerCornerUL/UR/LL/LR)
   if ((mask & 16) != 0)
-    d = min(d, fx - fy + 0.44);// UL bevel
+    d = min(d, fx - fy + 0.44);
   if ((mask & 32) != 0)
-    d = min(d, 1.44 - fx - fy);// UR bevel
+    d = min(d, 1.44 - fx - fy);
   if ((mask & 64) != 0)
-    d = min(d, fx + fy - 0.56);// LL bevel
+    d = min(d, fx + fy - 0.56);
   if ((mask & 128) != 0)
-    d = min(d, fy - fx + 0.44);// LR bevel
+    d = min(d, fy - fx + 0.44);
 
   return smoothstep(-0.045, 0.045, d);
 }
@@ -168,8 +165,6 @@ vec4 fetchSlopedBackgroundAt(vec2 gridPos) {
   if (cov >= 0.99)
     return bg;
 
-  // Outside the sloped diagonal cut: blend cleanly with the adjacent background on the cut side
-  // (e.g. solid hull wall outside a triangular sloped glass window, or open sky outside a sloped roof!)
   ivec2 offX = ivec2(localUv.x < 0.5 ? -1 : 1, 0);
   ivec2 offY = ivec2(0, localUv.y < 0.5 ? -1 : 1);
   vec4 outsideBg = 0.5 * (fetchTileBackground(cell + offX) + fetchTileBackground(cell + offY));
@@ -180,29 +175,24 @@ vec4 fetchSlopedBackgroundAt(vec2 gridPos) {
 vec4 fetchSlopedOpticalAt(vec2 gridPos) {
   ivec2 cell = ivec2(floor(gridPos));
   vec4 opt = fetchTileOptical(cell);
+  if (opt.a <= 0.01)
+    return opt;
   int fgMask = int(fetchTileShape(cell).r * 255.0 + 0.5);
-  if (fgMask == 0 || opt.a <= 0.01)
+  if (fgMask == 0)
     return opt;
 
   float cov = evalSlopeMaskCoverage(fract(gridPos), fgMask);
   return opt * cov;
 }
 
-// Circular 9-tap slope-aware background sample:
-// Naturally rounds sharp 90-degree cutout corners behind octagonal/beveled windows
-// AND follows exact 45-degree triangular edges on sloped glass/hull blocks!
+// Fast 5-tap cross slope-aware background sample (nearly 2x faster than 9-tap while keeping smooth window edges)
 vec4 sampleSmoothBackground(vec2 gridPos) {
-  const float r = 0.44;
-  const float rd = 0.31;
-  vec4 b = fetchSlopedBackgroundAt(gridPos) * 0.24;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(-r, 0.0)) * 0.11;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(r, 0.0)) * 0.11;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(0.0, -r)) * 0.11;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(0.0, r)) * 0.11;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(-rd, -rd)) * 0.08;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(rd, -rd)) * 0.08;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(-rd, rd)) * 0.08;
-  b += fetchSlopedBackgroundAt(gridPos + vec2(rd, rd)) * 0.08;
+  const float r = 0.42;
+  vec4 b = fetchSlopedBackgroundAt(gridPos) * 0.36;
+  b += fetchSlopedBackgroundAt(gridPos + vec2(-r, 0.0)) * 0.16;
+  b += fetchSlopedBackgroundAt(gridPos + vec2( r, 0.0)) * 0.16;
+  b += fetchSlopedBackgroundAt(gridPos + vec2(0.0, -r)) * 0.16;
+  b += fetchSlopedBackgroundAt(gridPos + vec2(0.0,  r)) * 0.16;
   return b;
 }
 
@@ -218,7 +208,7 @@ struct WorldLight {
   float pointBeam;
   float beamAmbience;
   float emitterRadius;
-  vec2 areaHalf;// Half-extents of coalesced same-color area light (0 for single lights)
+  vec2 areaHalf;
 };
 
 WorldLight fetchWorldLight(int idx) {
@@ -240,7 +230,6 @@ WorldLight fetchWorldLight(int idx) {
   return l;
 }
 
-// Resolve closest emission point and linear center-to-edge weight across a merged area-light group
 void resolveAreaLightTarget(WorldLight l, vec2 gridPos, out vec2 targetPos, out float areaEdgeWeight) {
   if (l.areaHalf.x <= 0.001 && l.areaHalf.y <= 0.001) {
     targetPos = l.gridPos;
@@ -276,7 +265,6 @@ void decodeClusterSlot(float rawVal, vec2 local, out int idx, out float fade) {
   fade = f;
 }
 
-// Fetch the top 16 light indices & seamless border-fade weights for the 4x4 tile cluster containing gridPos
 void fetchClusterLights(vec2 gridPos, out int indices[16], out float fades[16]) {
   ivec2 gSize = max(ivec2(1), ivec2(lightGridSize + vec2(0.5)));
   vec2 scaled = gridPos * 0.25;
@@ -304,8 +292,6 @@ void fetchClusterLights(vec2 gridPos, out int indices[16], out float fades[16]) 
   decodeClusterSlot(t3.w, local, indices[15], fades[15]);
 }
 
-// Fast 2-fetch loader for the top 5 Hero lights per 4x4 cluster (used by 1/3-res pt_trace;
-// secondary fill lights in slots 5..15 are evaluated cheaply at tile-grid res into ptDirectFill MRT!)
 void fetchClusterHeroLights(vec2 gridPos, out int indices[5], out float fades[5], out ivec2 clusterCoord) {
   ivec2 gSize = max(ivec2(1), ivec2(lightGridSize + vec2(0.5)));
   vec2 scaled = gridPos * 0.25;
@@ -361,7 +347,11 @@ vec3 shapeSpectralAbsorption(vec3 sigma, float opticalClass, float dispersionAmo
   if (opticalClass <= 0.01)
     return s;
 
-  float meanS = (s.r + s.g + s.b) / 3.0;
+  float meanS = (s.r + s.g + s.b) * 0.3333333;
+  // Sentinel dispersionAmount < -0.5 disables block light tinting / chromatic hueshift cleanly
+  if (dispersionAmount < -0.5)
+    return vec3(max((opticalClass >= 0.70) ? 0.08 : 0.01, meanS));
+
   vec3 chromaDiff = s - vec3(meanS);
 
   if (opticalClass >= 0.70) {
@@ -383,7 +373,7 @@ vec2 estimateSurfaceNormal(ivec2 cell) {
   return len > 0.01 ? (grad / len) : vec2(0.0, 1.0);
 }
 
-// --- Exact 2D Amanatides & Woo DDA Spectral Raymarcher (with Sloped Triangle Clipping!) ---
+// --- Exact 2D Amanatides & Woo DDA Spectral Raymarcher ---
 
 vec3 traceSpectralTransmittance(
   vec2 startGridPos,
@@ -438,7 +428,7 @@ vec3 traceSpectralTransmittance(
         }
         opticalDepth += sigma * (segLen * entryScale * slopeCov);
 
-        if (min(opticalDepth.r, min(opticalDepth.g, opticalDepth.b)) > 5.8)
+        if (min(opticalDepth.r, min(opticalDepth.g, opticalDepth.b)) > 5.0)
           return vec3(0.0);
       }
     } else {
@@ -488,43 +478,34 @@ float computeLightAttenuation(WorldLight l, vec2 toLight, float dist, float dist
   return falloff * typeWeight;
 }
 
-// Smooth local sky + angled diffused sunbeam (with sloped triangular window geometry!)
-vec3 evaluateSkyContribution(
+// Split local sky fill from directional sun ray so multi-ray fans only compute localSky ONCE!
+vec3 evaluateLocalSkyFill(
+  vec2 gridPos,
+  vec4 startOpt,
+  float dispersionAmount,
+  float penetrationScale) {
+  vec4 smoothBg = sampleSmoothBackground(gridPos);
+  float bgOpen = smoothstep(0.14, 0.88, clamp(1.0 - smoothBg.a, 0.0, 1.0));
+  if (bgOpen <= 0.01)
+    return vec3(0.0);
+
+  vec3 bgTint = mix(max(smoothBg.rgb, vec3(0.22)), vec3(1.0), smoothstep(0.15, 0.85, bgOpen));
+  vec3 fgAtten = vec3(1.0);
+  if (startOpt.a > 0.01) {
+    vec3 s = shapeSpectralAbsorption(startOpt.rgb, startOpt.a, dispersionAmount, penetrationScale);
+    fgAtten = exp(-s * ((startOpt.a >= 0.70) ? 0.25 : 0.40));
+  }
+  return environmentLight * bgTint * fgAtten * (bgOpen * 0.34);
+}
+
+vec3 evaluateDirectionalSunRay(
   vec2 gridPos,
   vec2 rayDir,
   float dispersionAmount,
   float penetrationScale,
   int maxSkySteps) {
-  float worldY = tileGridOrigin.y + gridPos.y;
-  float aboveGround = smoothstep(undergroundLevel - 5.0, undergroundLevel + 2.0, worldY);
-  if (aboveGround <= 0.001)
-    return vec3(0.0);
-
-  vec3 envLum = environmentLight + sunColor;
-  if (max(envLum.r, max(envLum.g, envLum.b)) <= 0.002)
-    return vec3(0.0);
-
-  ivec2 startCell = ivec2(floor(gridPos));
-  vec4 startOpt = fetchSlopedOpticalAt(gridPos);
-
-  // 1) Smooth, slope-aware local ambient sky fill (rounded on beveled windows, triangular on sloped glass!)
-  vec4 smoothBg = sampleSmoothBackground(gridPos);
-  vec3 localSky = vec3(0.0);
-  // Smoothstep trims faint outer corner bleed so square cutout corners don't protrude past octagonal frames
-  float bgOpen = smoothstep(0.14, 0.88, clamp(1.0 - smoothBg.a, 0.0, 1.0));
-  if (bgOpen > 0.01) {
-    vec3 bgTint = mix(max(smoothBg.rgb, vec3(0.22)), vec3(1.0), smoothstep(0.15, 0.85, bgOpen));
-    vec3 fgAtten = vec3(1.0);
-    if (startOpt.a > 0.01) {
-      vec3 s = shapeSpectralAbsorption(startOpt.rgb, startOpt.a, dispersionAmount, penetrationScale);
-      fgAtten = exp(-s * ((startOpt.a >= 0.70) ? 0.25 : 0.40));
-    }
-    localSky = environmentLight * bgTint * fgAtten * (bgOpen * 0.34);
-  }
-
-  // 2) Angled, diffused directional sunlight/moonlight ray
   vec2 dir = normalize(rayDir);
-  ivec2 cell = startCell;
+  ivec2 cell = ivec2(floor(gridPos));
   ivec2 stepDir = ivec2(dir.x >= 0.0 ? 1 : -1, dir.y >= 0.0 ? 1 : -1);
   vec2 invDir = vec2(
     abs(dir.x) > 1e-6 ? (1.0 / abs(dir.x)) : 1e6,
@@ -549,19 +530,39 @@ vec3 evaluateSkyContribution(
       break;
     }
 
+    // Lazy shape fetch: only sample worldTileShape when a foreground or partial background tile is present
+    vec4 opt = fetchTileOptical(cell);
     vec2 midPos = gridPos + dir * (t + segLen * 0.5);
-    vec4 opt = fetchSlopedOpticalAt(midPos);
-    vec4 bg = fetchSlopedBackgroundAt(midPos);
-    float cellWorldY = tileGridOrigin.y + float(cell.y);
+    if (opt.a > 0.01) {
+      int fgMask = int(fetchTileShape(cell).r * 255.0 + 0.5);
+      if (fgMask != 0)
+        opt *= evalSlopeMaskCoverage(fract(midPos), fgMask);
+    }
 
-    if (cellWorldY > undergroundLevel && bg.a < 0.92 && opt.a < 0.70) {
-      bool isDiffusingWindow = bg.a > 0.08;
-      vec3 bgTint = isDiffusingWindow
-        ? mix(vec3(1.0), max(bg.rgb, vec3(0.22)), 0.72) * 0.42
-        : vec3(0.62);
-      float shaftFalloff = exp(-t * (isDiffusingWindow ? 0.095 : 0.055));
-      sunHit = sunColor * bgTint * exp(-opticalDepth) * shaftFalloff;
-      break;
+    float cellWorldY = tileGridOrigin.y + float(cell.y);
+    if (cellWorldY > undergroundLevel && opt.a < 0.70) {
+      vec4 bg = fetchTileBackground(cell);
+      if (bg.a > 0.01) {
+        int bgMask = int(fetchTileShape(cell).g * 255.0 + 0.5);
+        if (bgMask != 0) {
+          float cov = evalSlopeMaskCoverage(fract(midPos), bgMask);
+          if (cov < 0.99) {
+            vec2 luv = fract(midPos);
+            ivec2 offX = ivec2(luv.x < 0.5 ? -1 : 1, 0);
+            ivec2 offY = ivec2(0, luv.y < 0.5 ? -1 : 1);
+            bg = mix(0.5 * (fetchTileBackground(cell + offX) + fetchTileBackground(cell + offY)), bg, cov);
+          }
+        }
+      }
+      if (bg.a < 0.92) {
+        bool isDiffusingWindow = bg.a > 0.08;
+        vec3 bgTint = isDiffusingWindow
+          ? mix(vec3(1.0), max(bg.rgb, vec3(0.22)), 0.72) * 0.42
+          : vec3(0.62);
+        float shaftFalloff = exp(-t * (isDiffusingWindow ? 0.095 : 0.055));
+        sunHit = sunColor * bgTint * exp(-opticalDepth) * shaftFalloff;
+        break;
+      }
     }
 
     if (opt.a > 0.01) {
@@ -575,7 +576,7 @@ vec3 evaluateSkyContribution(
       } else {
         opticalDepth += sigma * (segLen * entryScale);
       }
-      if (min(opticalDepth.r, min(opticalDepth.g, opticalDepth.b)) > 5.0)
+      if (min(opticalDepth.r, min(opticalDepth.g, opticalDepth.b)) > 4.6)
         break;
     } else {
       opticalDepth += vec3(0.016, 0.018, 0.020) * segLen;
@@ -591,20 +592,39 @@ vec3 evaluateSkyContribution(
     }
   }
 
+  return sunHit;
+}
+
+// Backward-compatible combined sky helper
+vec3 evaluateSkyContribution(
+  vec2 gridPos,
+  vec2 rayDir,
+  float dispersionAmount,
+  float penetrationScale,
+  int maxSkySteps) {
+  float worldY = tileGridOrigin.y + gridPos.y;
+  float aboveGround = smoothstep(undergroundLevel - 5.0, undergroundLevel + 2.0, worldY);
+  if (aboveGround <= 0.001)
+    return vec3(0.0);
+
+  vec3 envLum = environmentLight + sunColor;
+  if (max(envLum.r, max(envLum.g, envLum.b)) <= 0.002)
+    return vec3(0.0);
+
+  vec4 startOpt = fetchSlopedOpticalAt(gridPos);
+  vec3 localSky = evaluateLocalSkyFill(gridPos, startOpt, dispersionAmount, penetrationScale);
+  vec3 sunHit = evaluateDirectionalSunRay(gridPos, rayDir, dispersionAmount, penetrationScale, maxSkySteps);
   return (localSky + sunHit) * aboveGround;
 }
 
-// Order-independent soft-max light combination (prevents clustered lights from blowing out
-// into overexposed glare or deep solid-rock bleed while keeping single lights untouched
-// and preserving full RGB hue blending between differently colored light sources).
 vec3 combineSoftMaxLight(vec3 maxAcc, vec3 sumAcc) {
   vec3 excess = max(sumAcc - maxAcc, vec3(0.0));
   return maxAcc + (excess * 0.18) / (vec3(1.0) + excess * 0.85);
 }
 
-// Smoothly combine two already-accumulated light layers without over-accumulating stacked sources.
 vec3 blendAntiOverlight(vec3 a, vec3 b) {
   return combineSoftMaxLight(max(a, b), a + b);
 }
 
 #endif// REBTA_WORLDSPACE_GLSL
+

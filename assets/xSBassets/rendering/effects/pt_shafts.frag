@@ -3,28 +3,50 @@
 #include "/rendering/lib/worldspace.glsl"
 
 uniform sampler2D sceneTexture;
+uniform vec2 sceneTextureSize;
+uniform sampler2D skySnapTex;
 
 uniform float ptLightShafts;
+uniform float ptSunShafts;
 uniform float ptShaftLength;
 uniform float ptPenetrationScale;
 uniform float ptSpectralDispersion;
+uniform int ptPerfFastShafts;
+uniform int ptFeatShafts;
+uniform int ptFeatSpectral;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
 
 out vec4 outColor;
 
+// True continuous bilinear background opacity: zero hard step along background wall edges
+float sampleSmoothBgOpacity(vec2 gridPos, ivec2 selfCell) {
+  vec2 p = gridPos - vec2(0.5);
+  ivec2 c0 = ivec2(floor(p));
+  vec2 f = fract(p);
+  float b00 = fetchTileBackground(c0).a;
+  float b10 = fetchTileBackground(c0 + ivec2(1, 0)).a;
+  float b01 = fetchTileBackground(c0 + ivec2(0, 1)).a;
+  float b11 = fetchTileBackground(c0 + ivec2(1, 1)).a;
+  float bil = mix(mix(b00, b10, f.x), mix(b01, b11, f.x), f.y);
+  if (fetchTileShape(selfCell).g > 0.002)
+    return mix(bil, fetchSlopedBackgroundAt(gridPos).a, 0.65);
+  return bil;
+}
+
 void main() {
   float shaftStrength = clamp(ptLightShafts, 0.0, 2.0);
-  if (shaftStrength <= 0.005 || inSpace || skyAlpha <= 0.01 || worldFullbright || !fancyLightingEnabled) {
+  float sunShaftStrength = clamp(ptSunShafts, 0.0, 5.0);
+  if (ptFeatShafts == 0 || (shaftStrength <= 0.005 && sunShaftStrength <= 0.005) || inSpace || skyAlpha <= 0.01 || worldFullbright || !fancyLightingEnabled) {
     outColor = vec4(0.0);
     return;
   }
 
   vec2 worldPos = fragmentWorldPosition;
   vec2 gridPos = worldToGridPos(worldPos);
+  ivec2 selfCell = ivec2(floor(gridPos));
 
-  // Fade sunlight shafts cleanly deep underground while preserving surface cave-mouth beams
   float aboveGround = smoothstep(undergroundLevel - 28.0, undergroundLevel + 6.0, worldPos.y);
   float envActivity = clamp(skyAlpha, 0.0, 1.0) * aboveGround;
   if (envActivity <= 0.002) {
@@ -37,104 +59,142 @@ void main() {
   float distToDawn = min(dayCycle, 4.0 - dayCycle);
   float sunsetF = max(exp(-distToDusk * distToDusk * 2.4), exp(-distToDawn * distToDawn * 2.8));
 
-  // World-space-anchored interleaved gradient noise (zero temporal flicker & zero camera-pan crawl!)
-  vec2 worldNoiseCoord = mod(floor(worldPos * 4.0), 512.0);
-  float ign = fract(52.9829189 * fract(dot(worldNoiseCoord, vec2(0.06711056, 0.00583715))));
-
-  float localBgOpacity = sampleSmoothBackground(gridPos).a;
-  float localLiquid = clamp(fetchTileEmission(ivec2(floor(gridPos))).a, 0.0, 1.0);
+  float localBgOpacity = sampleSmoothBgOpacity(gridPos, selfCell);
+  float localLiquid = clamp(fetchTileEmission(selfCell).a, 0.0, 1.0);
 
   // =========================================================================
-  // 1) WORLD-SPACE VOLUMETRIC SHAFTS (Windows, Stained Glass, Cave Skylights,
-  //    Ruin Interiors & Piecewise Snell-Refracted Underwater Caustic Shafts)
+  // 1) NOISE-FREE EXACT 2D DDA VOLUMETRIC SHAFTS (CAVES / WINDOWS / WATER)
   // =========================================================================
-  // Smooth, C1-continuous diagonal shaft angle (no noon kink or vertical bars)
   float smoothAbsX = sqrt(sunDirection.x * sunDirection.x + 0.04);
   float slantX = sunDirection.x * 0.92 + 0.30 * max(1.0 - smoothAbsX, 0.0);
   vec2 airShaftDir = normalize(vec2(slantX, max(sunDirection.y, 0.38)));
-  // Snell's-law refracted direction used ONLY while stepping inside water/liquid
   vec2 waterShaftDir = normalize(vec2(airShaftDir.x * 0.62, max(airShaftDir.y, 0.78)));
 
-  // Only activate tile-grid shafts inside rooms/caves (background walls) or inside liquids.
-  // Wide-open outdoor air uses smooth crepuscular rays (Part 2) so there are zero blocky tile ghosts!
-  float shelter = max(smoothstep(0.06, 0.85, localBgOpacity), smoothstep(0.05, 0.40, localLiquid));
+  float shelter = max(smoothstep(0.18, 0.88, localBgOpacity), smoothstep(0.05, 0.40, localLiquid));
 
+  bool fastShafts = (ptPerfFastShafts != 0);
   vec3 worldShaft = vec3(0.0);
-  if (shelter > 0.02) {
-    const int WS_STEPS = 28;
+  if (shaftStrength > 0.005 && shelter > 0.02) {
     float lenScale = clamp(ptShaftLength, 0.5, 2.5);
     float maxDist = 24.0 * lenScale;
-    float stepLen = maxDist / float(WS_STEPS);
     float decayRate = 0.115 / lenScale;
     float penInv = 1.0 / max(ptPenetrationScale, 0.35);
     float disp = clamp(ptSpectralDispersion, 0.0, 2.0);
+    int maxDdaSteps = fastShafts ? 32 : 44;
+
+    vec2 rayDir = normalize(mix(airShaftDir, waterShaftDir, smoothstep(0.05, 0.35, localLiquid)));
+    ivec2 cell = selfCell;
+    ivec2 stepDir = ivec2(rayDir.x >= 0.0 ? 1 : -1, rayDir.y >= 0.0 ? 1 : -1);
+    vec2 invDir = vec2(
+      abs(rayDir.x) > 1e-5 ? (1.0 / abs(rayDir.x)) : 1e5,
+      abs(rayDir.y) > 1e-5 ? (1.0 / abs(rayDir.y)) : 1e5);
+    vec2 nextBoundary = vec2(
+      rayDir.x >= 0.0 ? (float(cell.x + 1) - gridPos.x) : (gridPos.x - float(cell.x)),
+      rayDir.y >= 0.0 ? (float(cell.y + 1) - gridPos.y) : (gridPos.y - float(cell.y)));
+    vec2 tMax = nextBoundary * invDir;
 
     vec3 transmittance = vec3(1.0);
     vec3 accum = vec3(0.0);
-    // Start with jittered fractional step along the local medium's ray direction
-    vec2 curDir = (localLiquid > 0.15) ? waterShaftDir : airShaftDir;
-    vec2 p = gridPos + curDir * (ign * stepLen);
-    float t = ign * stepLen;
+    float t = 0.0;
 
-    for (int i = 0; i < WS_STEPS; ++i) {
-      ivec2 cell = ivec2(floor(p));
-      if (!isCellInGrid(cell))
+    for (int i = 0; i < 44; ++i) {
+      if (i >= maxDdaSteps || t >= maxDist)
         break;
+      if (!isCellInGrid(cell)) {
+        if (tileGridOrigin.y + float(cell.y) > undergroundLevel && rayDir.y > 0.0) {
+          float wTail = (exp(-t * decayRate) - exp(-maxDist * decayRate)) / decayRate;
+          accum += transmittance * wTail;
+        }
+        break;
+      }
 
-      // Piecewise Snell refraction: bend ONLY while inside water, then resume exact air angle at the waterline!
-      float stepLiquid = fetchTileEmission(cell).a;
-      curDir = (stepLiquid > 0.15) ? waterShaftDir : airShaftDir;
+      float tNext = min(tMax.x, tMax.y);
+      float tEnd = min(tNext, maxDist);
+      float segLen = max(tEnd - t, 0.0);
 
-      vec4 opt = fetchSlopedOpticalAt(p);
-      float optClass = opt.a;
+      if (segLen > 1e-4) {
+        vec2 midPos = gridPos + rayDir * (t + segLen * 0.5);
 
-      if (optClass > 0.72) {
-        // Opaque roof, wall, floor, cliff, or closed door cleanly terminates the shaft
-        transmittance *= exp(-vec3(3.6) * stepLen);
-        if (max(transmittance.r, max(transmittance.g, transmittance.b)) < 0.02)
+        vec4 opt = fetchTileOptical(cell);
+        if (opt.a > 0.01) {
+          int fgMask = int(fetchTileShape(cell).r * 255.0 + 0.5);
+          if (fgMask != 0)
+            opt *= evalSlopeMaskCoverage(fract(midPos), fgMask);
+        }
+
+        vec3 segAtten = vec3(1.0);
+        if (opt.a > 0.72) {
+          segAtten = exp(-vec3(3.6) * segLen);
+        } else if (opt.a > 0.04) {
+          vec3 sigma = opt.rgb * (0.48 * penInv);
+          float avgS = (sigma.r + sigma.g + sigma.b) * 0.333333;
+          sigma = (ptFeatSpectral != 0) ? mix(vec3(avgS), sigma, disp) : vec3(avgS);
+          segAtten = exp(-sigma * (segLen * 0.78));
+        }
+
+        vec4 bg = fetchTileBackground(cell);
+        if (bg.a > 0.01) {
+          int bgMask = int(fetchTileShape(cell).g * 255.0 + 0.5);
+          if (bgMask != 0) {
+            float cov = evalSlopeMaskCoverage(fract(midPos), bgMask);
+            if (cov < 0.99) {
+              vec2 luv = fract(midPos);
+              ivec2 offX = ivec2(luv.x < 0.5 ? -1 : 1, 0);
+              ivec2 offY = ivec2(0, luv.y < 0.5 ? -1 : 1);
+              bg = mix(0.5 * (fetchTileBackground(cell + offX) + fetchTileBackground(cell + offY)), bg, cov);
+            }
+          }
+        }
+
+        float bgOp = bg.a;
+        float skyOpen = clamp(1.0 - bgOp, 0.0, 1.0);
+
+        if (ptFeatSpectral != 0 && bgOp > 0.05 && bgOp < 0.65) {
+          vec3 glassTint = clamp(bg.rgb * 1.45 + 0.15, vec3(0.0), vec3(1.35));
+          transmittance = mix(transmittance, transmittance * glassTint, clamp(0.35 * segLen, 0.0, 0.55));
+        }
+
+        vec3 midTrans = transmittance * sqrt(segAtten);
+        if (skyOpen > 0.02) {
+          float w = (exp(-t * decayRate) - exp(-tEnd * decayRate)) / decayRate;
+          accum += midTrans * (w * skyOpen);
+        }
+
+        transmittance *= segAtten;
+        if (max(transmittance.r, max(transmittance.g, transmittance.b)) < 0.015)
           break;
-      } else if (optClass > 0.04) {
-        // Colored glass, slime, crystal, or water: Beer-Lambert chromatic shaft tinting!
-        vec3 sigma = opt.rgb * (0.48 * penInv);
-        float avgS = (sigma.r + sigma.g + sigma.b) * 0.333333;
-        sigma = mix(vec3(avgS), sigma, disp);
-        transmittance *= exp(-sigma * stepLen * 0.78);
       }
 
-      // Slope-aware sky aperture (fast single-tap fetch inside the march)
-      vec4 bg = fetchSlopedBackgroundAt(p);
-      float bgOp = bg.a;
-      float skyOpen = clamp(1.0 - bgOp, 0.0, 1.0);
-
-      // Background stained-glass / translucent window tinting
-      if (bgOp > 0.05 && bgOp < 0.65) {
-        transmittance = mix(transmittance, transmittance * clamp(bg.rgb * 1.45 + 0.15, vec3(0.0), vec3(1.35)), 0.35);
+      t = tNext;
+      if (tMax.x < tMax.y) {
+        tMax.x += invDir.x;
+        cell.x += stepDir.x;
+      } else {
+        tMax.y += invDir.y;
+        cell.y += stepDir.y;
       }
-
-      if (skyOpen > 0.05) {
-        float w = exp(-t * decayRate) * skyOpen;
-        accum += transmittance * w;
-      }
-
-      p += curDir * stepLen;
-      t += stepLen;
     }
 
-    // Normalize integral so peak indoor window / cave shaft stays balanced across shaft lengths
-    accum /= (6.8 * (0.75 + 0.35 * lenScale));
+    float normBase = 5.83 * lenScale * (0.75 + 0.35 * lenScale);
+    accum /= max(normBase, 0.5);
 
-    // Angle-independent, world-seamless slow atmospheric dust-mote drift (constant speed at all sun angles!)
     vec2 wp = worldPos * 0.35;
     float drift1 = sin(wp.x * 1.35 + wp.y * 0.85 + worldTime * 0.14);
     float drift2 = cos(wp.x * 0.65 - wp.y * 1.15 - worldTime * 0.09);
     float modulation = 0.86 + 0.14 * (drift1 * drift2);
     if (localLiquid > 0.08) {
-      // Organic multi-harmonic dappled underwater sunbeam columns (constant speed at all sun angles!)
-      float w1 = sin(wp.x * 2.40 + wp.y * 0.65 + worldTime * 0.55 + sin(wp.y * 0.70 - worldTime * 0.35));
-      float w2 = sin(wp.x * 4.80 - wp.y * 1.10 - worldTime * 0.80);
-      float w3 = cos(wp.x * 7.60 + wp.y * 1.45 + worldTime * 1.05);
-      float dappled = 0.58 + 0.50 * pow(clamp(0.5 + 0.5 * (0.52 * w1 + 0.32 * w2 + 0.16 * w3), 0.0, 1.0), 1.65);
-      modulation = mix(modulation, dappled * 1.15, localLiquid);
+      if (fastShafts) {
+        float w1 = sin(wp.x * 2.40 + wp.y * 0.65 + worldTime * 0.55);
+        float w2 = cos(wp.x * 5.20 - wp.y * 1.15 - worldTime * 0.85);
+        float dappled = 0.62 + 0.45 * clamp(0.5 + 0.5 * (0.62 * w1 + 0.38 * w2), 0.0, 1.0);
+        modulation = mix(modulation, dappled * 1.15, localLiquid);
+      } else {
+        float w1 = sin(wp.x * 2.40 + wp.y * 0.65 + worldTime * 0.55 + sin(wp.y * 0.70 - worldTime * 0.35));
+        float w2 = sin(wp.x * 4.80 - wp.y * 1.10 - worldTime * 0.80);
+        float w3 = cos(wp.x * 7.60 + wp.y * 1.45 + worldTime * 1.05);
+        float dappled = 0.58 + 0.50 * pow(clamp(0.5 + 0.5 * (0.52 * w1 + 0.32 * w2 + 0.16 * w3), 0.0, 1.0), 1.65);
+        modulation = mix(modulation, dappled * 1.15, localLiquid);
+      }
     }
 
     vec3 warmDay = vec3(1.12, 1.04, 0.88);
@@ -143,64 +203,44 @@ void main() {
     vec3 tint = mix(mix(coolMoon * 0.32, warmDay, dayF), warmSunset, sunsetF * 0.78);
     vec3 sunEnergy = max(sunColor, environmentLight);
 
-    // Subtle visibility at night for moonlit cave openings, rich & luminous during day/sunset
     float timeWeight = mix(0.24, 1.0, max(dayF, sunsetF * 0.90));
-    worldShaft = accum * sunEnergy * tint * (shelter * modulation * timeWeight * 0.35);
+    worldShaft = accum * sunEnergy * tint * (shelter * modulation * timeWeight * 0.35 * shaftStrength * envActivity);
   }
 
   // =========================================================================
-  // 2) CREPUSCULAR GOD RAYS FROM THE REAL SUN (Trees, Foliage, Clouds, Ruins)
+  // 2) PASS 1 OF 256-STEP SHADOW-RAY SUN GOD RAYS: CLEAN ANTI-ALIASED OCCLUDER MASK
   // =========================================================================
-  vec3 crepuscular = vec3(0.0);
+  // Uses the EXACT SAME 4-tap 3x3 box average as pt_sky_snap.frag + 1:1 texelFetch so sky,
+  // clouds, moons, and parallax hills cancel to 0.0000 even while sprinting (zero flicker!),
+  // while foreground blocks, background walls, trees, leaves, and entities read cleanly.
+  float localOcc = 0.0;
   float sunVis = clamp(sunVisible, 0.0, 1.0);
-  float crepTimeWeight = max(dayF * 0.78, sunsetF * 1.20);
-  float outdoorMask = clamp(1.0 - localBgOpacity * 0.92, 0.0, 1.0);
+  if (sunShaftStrength > 0.005 && sunVis > 0.01) {
+    // Continuous bilinear foreground + background tile occlusion
+    vec2 bp = gridPos - vec2(0.5);
+    ivec2 bc0 = ivec2(floor(bp));
+    vec2 bf = fract(bp);
+    float fg00 = smoothstep(0.25, 0.72, fetchTileOptical(bc0).a);
+    float fg10 = smoothstep(0.25, 0.72, fetchTileOptical(bc0 + ivec2(1, 0)).a);
+    float fg01 = smoothstep(0.25, 0.72, fetchTileOptical(bc0 + ivec2(0, 1)).a);
+    float fg11 = smoothstep(0.25, 0.72, fetchTileOptical(bc0 + ivec2(1, 1)).a);
+    float fgOcc = mix(mix(fg00, fg10, bf.x), mix(fg01, fg11, bf.x), bf.y);
+    float tileOcc = max(fgOcc, localBgOpacity * 0.92);
 
-  if (sunVis > 0.01 && crepTimeWeight > 0.02 && outdoorMask > 0.02) {
-    float aspect = worldScreenSize.x / max(worldScreenSize.y, 0.001);
-    vec2 toSun = sunScreenUv - fragmentUv;
-    float screenSunDist = length(vec2(toSun.x * aspect, toSun.y));
-    float sunProximity = smoothstep(1.50, 0.04, screenSunDist) * sunVis;
-
-    if (sunProximity > 0.005) {
-      const int CR_STEPS = 16;
-      float marchLen = min(length(toSun), 0.60);
-      vec2 stepUv = (toSun / max(length(toSun), 1e-4)) * (marchLen / float(CR_STEPS));
-
-      vec3 raySum = vec3(0.0);
-      float decay = 1.0;
-
-      for (int i = 0; i < CR_STEPS; ++i) {
-        vec2 sUv = fragmentUv + stepUv * (float(i) + ign);
-        if (sUv.x < 0.0 || sUv.x > 1.0 || sUv.y < 0.0 || sUv.y > 1.0)
-          break;
-
-        // World-space gate: only true open-sky pixels (never indoor white walls or torches!) emit crepuscular rays
-        ivec2 sCell = ivec2(floor(worldToGridPos(screenUvToWorld(sUv))));
-        float sFgOpaque = fetchTileOptical(sCell).a > 0.65 ? 1.0 : 0.0;
-        float sBgOp = fetchTileBackground(sCell).a;
-        if (sFgOpaque < 0.5 && sBgOp < 0.35) {
-          vec3 sc = texture(sceneTexture, sUv).rgb;
-          float lum = max(sc.r, max(sc.g, sc.b));
-          // Tree canopies, leaves, mountains, ruins & silhouettes are darker than bright sky -> crisp god rays!
-          float skyEmit = smoothstep(0.45, 1.02, lum);
-          raySum += sc * (skyEmit * decay);
-        }
-        decay *= 0.915;
-      }
-
-      raySum /= float(CR_STEPS);
-
-      // Gentle radial falloff so the sun disc itself isn't over-blown while rays stretch through canopies
-      float radialFade = mix(0.65, 1.0, smoothstep(0.02, 0.22, screenSunDist)) * sunProximity;
-      vec3 crepTint = mix(vec3(1.08, 1.02, 0.92), vec3(1.38, 0.78, 0.42), sunsetF * 0.75);
-      crepuscular = raySum * crepTint * (radialFade * crepTimeWeight * outdoorMask * 0.30);
+    localOcc = tileOcc;
+    if (tileOcc < 0.95) {
+      vec2 d = 0.75 / max(sceneTextureSize, vec2(1.0));
+      vec3 sceneBox = 0.25 * (
+          texture(sceneTexture, clamp(fragmentUv + vec2( d.x,  d.y), vec2(0.0), vec2(1.0))).rgb
+        + texture(sceneTexture, clamp(fragmentUv + vec2(-d.x,  d.y), vec2(0.0), vec2(1.0))).rgb
+        + texture(sceneTexture, clamp(fragmentUv + vec2( d.x, -d.y), vec2(0.0), vec2(1.0))).rgb
+        + texture(sceneTexture, clamp(fragmentUv + vec2(-d.x, -d.y), vec2(0.0), vec2(1.0))).rgb);
+      vec3 skyBox = texelFetch(skySnapTex, ivec2(gl_FragCoord.xy), 0).rgb;
+      float objDiff = length(sceneBox - skyBox);
+      float objOcc = smoothstep(0.03, 0.14, objDiff);
+      localOcc = max(tileOcc, objOcc * 0.85);
     }
   }
 
-  vec3 totalShafts = (worldShaft + crepuscular) * (shaftStrength * envActivity);
-  // Soft cap so shafts stay dreamy and volumetric without ever clipping to flat white
-  totalShafts = totalShafts / (vec3(1.0) + totalShafts * 1.35);
-
-  outColor = vec4(max(totalShafts, vec3(0.0)), 1.0);
+  outColor = vec4(max(worldShaft, vec3(0.0)), localOcc);
 }

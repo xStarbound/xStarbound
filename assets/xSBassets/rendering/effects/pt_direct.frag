@@ -13,6 +13,9 @@ uniform float ptGiReach;
 uniform float ptShaftLength;
 uniform int ptSimplifiedLighting;
 uniform int ptPreventOverlighting;
+uniform int ptFeatGI;
+uniform int ptFeatBounces;
+uniform int ptFeatSpectral;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -35,7 +38,6 @@ void main() {
   vec4 selfBg  = fetchTileBackground(cell);
   vec4 selfEmit = fetchTileEmission(cell);
 
-  // 1) Cached static direct lights (1 bilinear fetch) + live dynamic lights with spectral DDA transmittance
   vec2 staticUv = clamp(gridPos / max(tileGridSize, vec2(1.0)), vec2(0.0), vec2(1.0));
   vec3 staticDirect = texture(ptStaticDirect, staticUv).rgb;
   vec3 dynSum = vec3(0.0);
@@ -46,6 +48,8 @@ void main() {
   vec3 fillParticle = vec3(0.0);
   int count = min(lightCount, 128);
   bool preventOver = (ptPreventOverlighting != 0);
+  bool spectralOn = (ptFeatSpectral != 0);
+  float effDisp = spectralOn ? ptSpectralDispersion : -1.0;
 
   if (ptSimplifiedLighting != 0 && count > 0) {
     int clusterIdx[16];
@@ -72,7 +76,7 @@ void main() {
       if (atten * l.intensity < 0.003)
         continue;
 
-      vec3 trans = traceSpectralTransmittance(gridPos, targetPos, ptSpectralDispersion, ptPenetrationScale, 36);
+      vec3 trans = traceSpectralTransmittance(gridPos, targetPos, effDisp, ptPenetrationScale, 38);
       vec3 contrib = l.color * atten * trans;
 
       if (l.flags > 2.5) {
@@ -101,10 +105,10 @@ void main() {
 
       float dist = sqrt(distSq);
       float atten = computeLightAttenuation(l, toLight, dist, distSq) * areaW;
-      if (atten * l.intensity < 0.003)
+      if (atten * l.intensity < 0.005)
         continue;
 
-      vec3 trans = traceSpectralTransmittance(gridPos, targetPos, ptSpectralDispersion, ptPenetrationScale, 36);
+      vec3 trans = traceSpectralTransmittance(gridPos, targetPos, effDisp, ptPenetrationScale, 38);
       vec3 contrib = l.color * atten * trans;
 
       if (l.flags > 2.5) {
@@ -125,89 +129,124 @@ void main() {
       ? blendAntiOverlight(fillDirect, fillParticle)
       : (fillDirect + fillParticle);
 
-  // 2) Omnidirectional open-sky & diffusing window emitter injection + angled sunbeam
-  //    Scale sky/shaft march reach with ptShaftLength so deeper shafts bounce GI throughout enclosures!
-  int skySteps = clamp(int(22.0 * clamp(ptShaftLength, 0.5, 2.5) + 0.5), 14, 44);
-  vec3 sky = evaluateSkyContribution(gridPos, sunDirection, ptSpectralDispersion, ptPenetrationScale, skySteps);
+  // 2) Sky & diffusing window emitter injection (faster step budget)
+  int skySteps = clamp(int(16.0 * clamp(ptShaftLength, 0.5, 2.5) + 0.5), 10, 28);
+  vec3 sky = evaluateSkyContribution(gridPos, sunDirection, effDisp, ptPenetrationScale, skySteps);
   float cellWorldY = tileGridOrigin.y + gridPos.y;
   float aboveGround = smoothstep(undergroundLevel - 4.0, undergroundLevel + 2.0, cellWorldY);
   if (aboveGround > 0.01 && selfBg.a < 0.92 && selfOpt.a < 0.70) {
-    // Open sky & glass windows act as true omnidirectional diffuse emitters inside the GI cache!
-    // Weight sloped glass/window corners by their triangular area so corners don't over-emit like full squares.
     int bgMask = int(fetchTileShape(cell).g * 255.0 + 0.5);
     float areaWeight = ((bgMask & 15) != 0) ? 0.50 : (((bgMask & 240) != 0) ? 0.82 : 1.0);
-    vec3 winTint = (selfBg.a < 0.08)
+    vec3 winTint = (selfBg.a < 0.08 || !spectralOn)
         ? vec3(1.0)
         : mix(vec3(1.0), max(selfBg.rgb, vec3(0.25)), 0.65) * 0.75;
     sky = max(sky, environmentLight * winTint * (0.72 * aboveGround * areaWeight));
   }
 
-  // 3) Tile self-emission (lava, glowing ores, neon, bioluminescence)
+  // 3) Tile self-emission
   vec3 emit = selfEmit.rgb * 1.35;
 
-  // 4) Recursive infinite-bounce GI cache feedback (reprojected by tileGridOriginDelta!)
-  ivec2 originShift = ivec2(round(tileGridOriginDelta));
-  vec3 multiBounce = vec3(0.0);
-  float bounceW = 0.0;
-
-  if (ptBounceIntensity > 0.01 && prevDirectSize.x > 1.0 && prevDirectSize.y > 1.0) {
-    const ivec2 offsets[8] = ivec2[8](
-      ivec2( 1,  0), ivec2(-1,  0), ivec2( 0,  1), ivec2( 0, -1),
-      ivec2( 1,  1), ivec2(-1,  1), ivec2( 1, -1), ivec2(-1, -1)
-    );
-    const float weights[8] = float[8](
-      1.0, 1.0, 1.0, 1.0,
-      0.70, 0.70, 0.70, 0.70
-    );
-
-    for (int k = 0; k < 8; ++k) {
-      ivec2 nCell = cell + offsets[k];
-      if (!isCellInGrid(nCell))
-        continue;
-      vec3 prevRad = fetchPrevDirect(nCell + originShift);
-      if (max(prevRad.r, max(prevRad.g, prevRad.b)) < 0.002)
-        continue;
-
-      vec4 nOpt = fetchTileOptical(nCell);
-      vec4 nAlb = fetchTileAlbedo(nCell);
-      vec4 nBg  = fetchTileBackground(nCell);
-
-      vec3 transfer = vec3(1.0);
-      if (nOpt.a >= 0.70) {
-        vec3 s = shapeSpectralAbsorption(nOpt.rgb, nOpt.a, ptSpectralDispersion, ptPenetrationScale);
-        vec3 bounceTint = nAlb.rgb * (0.36 + 0.48 * nAlb.a);
-        vec3 penetrateTint = exp(-s * 0.80) * 0.50;
-        transfer = (selfOpt.a >= 0.70) ? penetrateTint : bounceTint;
-      } else if (nOpt.a > 0.01) {
-        vec3 s = shapeSpectralAbsorption(nOpt.rgb, nOpt.a, ptSpectralDispersion, ptPenetrationScale);
-        transfer = exp(-s * 0.72) * mix(vec3(1.0), max(nAlb.rgb, vec3(0.25)), 0.38);
-      } else {
-        vec3 bgTint = (nBg.a > 0.5) ? mix(vec3(1.0), max(nBg.rgb, vec3(0.32)), 0.16) : vec3(1.0);
-        transfer = bgTint * 0.94;
-      }
-
-      multiBounce += prevRad * transfer * weights[k];
-      bounceW += weights[k];
-    }
-  }
-
-  if (bounceW > 0.0)
-    multiBounce /= bounceW;
-
-  // Strictly energy-conserving multi-bounce feedback: open air propagates smoothly across large rooms
-  // (scaled by ptGiReach) while solid walls stay tight and crisp (never runaway, always < 0.84!).
+  vec3 baseDirect = preventOver
+      ? blendAntiOverlight(blendAntiOverlight(direct, sky), emit)
+      : (direct + sky + emit);
   float reachNorm = clamp((ptGiReach - 12.0) / 20.0, 0.0, 1.0);
   float airFeedback = clamp(ptBounceIntensity * mix(0.56, 0.72, reachNorm), 0.0, 0.84);
   float solidFeedback = clamp(ptBounceIntensity * 0.46, 0.0, 0.65);
   float feedbackGain = (selfOpt.a >= 0.70) ? solidFeedback : airFeedback;
-  vec3 baseDirect = preventOver
-      ? blendAntiOverlight(blendAntiOverlight(direct, sky), emit)
-      : (direct + sky + emit);
   float bounceAtten = preventOver
       ? (1.0 / (1.0 + max(baseDirect.r, max(baseDirect.g, baseDirect.b)) * 0.40))
       : 1.0;
-  vec3 totalRadiance = baseDirect + multiBounce * (feedbackGain * bounceAtten);
+  float effGain = feedbackGain * bounceAtten;
 
-  outColor = vec4(clamp(totalRadiance, vec3(0.0), vec3(10.0)), 1.0);
+  // 4) Fast 4-neighbor cardinal infinite-bounce GI feedback + wipe-recovery cold start!
+  //    When tileGridSize changes by +/-16 tiles while panning the camera, GlFrameBuffer::resize()
+  //    clears prevDirect to (0, 0, 0, 1). Valid pt_direct frames write alpha = 0.5 so we can
+  //    detect the wipe immediately and seed multiBounce from ptStaticDirect + baseDirect instead
+  //    of letting GI plummet to zero for 10+ frames!
+  ivec2 originShift = ivec2(round(tileGridOriginDelta));
+  vec3 multiBounce = vec3(0.0);
+  float bounceW = 0.0;
+
+  if (ptFeatGI != 0 && ptFeatBounces != 0 && ptBounceIntensity > 0.01 && prevDirectSize.x > 1.0 && prevDirectSize.y > 1.0) {
+    ivec2 pSize = ivec2(prevDirectSize + vec2(0.5));
+    vec4 prevProbe = texelFetch(prevDirect, clamp(cell + originShift, ivec2(0), pSize - ivec2(1)), 0);
+    bool prevWiped = (abs(prevProbe.a - 0.5) > 0.15);
+
+    if (prevWiped) {
+      if (selfOpt.a >= 0.70) {
+        // Never pull open-air radiance into solid blocks on cold-start recovery
+        multiBounce = baseDirect * 0.35;
+      } else {
+        vec2 invGrid = 1.0 / max(tileGridSize, vec2(1.0));
+        vec3 airSum = staticDirect;
+        float airW = 1.0;
+        const vec2 seedOff[4] = vec2[4](
+          vec2( 1.5,  0.0), vec2(-1.5,  0.0),
+          vec2( 0.0,  1.5), vec2( 0.0, -1.5)
+        );
+        for (int s = 0; s < 4; ++s) {
+          vec2 sp = gridPos + seedOff[s];
+          ivec2 sc = ivec2(floor(sp));
+          if (isCellInGrid(sc) && fetchTileOptical(sc).a < 0.70) {
+            airSum += texture(ptStaticDirect, clamp(sp * invGrid, vec2(0.0), vec2(1.0))).rgb * 0.65;
+            airW += 0.65;
+          }
+        }
+        vec3 seedSource = max(baseDirect, (airSum / airW) + sky + emit);
+        float steadyScale = 0.55 / max(1.0 - effGain * 0.55, 0.45);
+        multiBounce = seedSource * steadyScale;
+      }
+    } else {
+      const ivec2 offsets[8] = ivec2[8](
+        ivec2( 1,  0), ivec2(-1,  0), ivec2( 0,  1), ivec2( 0, -1),
+        ivec2( 1,  1), ivec2(-1,  1), ivec2( 1, -1), ivec2(-1, -1)
+      );
+      const float weights[8] = float[8](
+        1.0, 1.0, 1.0, 1.0,
+        0.70, 0.70, 0.70, 0.70
+      );
+
+      for (int k = 0; k < 8; ++k) {
+        ivec2 nCell = cell + offsets[k];
+        if (!isCellInGrid(nCell))
+          continue;
+        vec3 prevRad = fetchPrevDirect(nCell + originShift);
+        if (max(prevRad.r, max(prevRad.g, prevRad.b)) < 0.002)
+          continue;
+
+        vec4 nOpt = fetchTileOptical(nCell);
+        vec3 transfer = vec3(1.0);
+        if (nOpt.a >= 0.70) {
+          vec4 nAlb = fetchTileAlbedo(nCell);
+          vec3 s = shapeSpectralAbsorption(nOpt.rgb, nOpt.a, effDisp, ptPenetrationScale);
+          vec3 albTint = spectralOn ? nAlb.rgb : vec3(luminance(nAlb.rgb));
+          vec3 bounceTint = albTint * (0.36 + 0.48 * nAlb.a);
+          vec3 penetrateTint = exp(-s * 0.80) * 0.50;
+          transfer = (selfOpt.a >= 0.70) ? penetrateTint : bounceTint;
+        } else if (nOpt.a > 0.01) {
+          vec4 nAlb = fetchTileAlbedo(nCell);
+          vec3 s = shapeSpectralAbsorption(nOpt.rgb, nOpt.a, effDisp, ptPenetrationScale);
+          vec3 albTint = spectralOn ? max(nAlb.rgb, vec3(0.25)) : vec3(max(luminance(nAlb.rgb), 0.25));
+          transfer = exp(-s * 0.72) * mix(vec3(1.0), albTint, 0.38);
+        } else {
+          vec4 nBg = fetchTileBackground(nCell);
+          vec3 bgTint = (spectralOn && nBg.a > 0.5) ? mix(vec3(1.0), max(nBg.rgb, vec3(0.32)), 0.16) : vec3(1.0);
+          transfer = bgTint * 0.94;
+        }
+
+        multiBounce += prevRad * transfer * weights[k];
+        bounceW += weights[k];
+      }
+
+      if (bounceW > 0.0)
+        multiBounce /= bounceW;
+    }
+  }
+
+  vec3 totalRadiance = baseDirect + multiBounce * effGain;
+
+  // Store alpha = 0.5 sentinel so we can detect GlFrameBuffer::resize() clearing prevDirect to (0,0,0,1)
+  outColor = vec4(clamp(totalRadiance, vec3(0.0), vec3(10.0)), 0.5);
   outColor1 = vec4(clamp(fillOut, vec3(0.0), vec3(10.0)), 1.0);
 }
+

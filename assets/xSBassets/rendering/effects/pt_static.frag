@@ -10,6 +10,8 @@ uniform float ptPenetrationScale;
 uniform float ptSoftShadowScale;
 uniform int ptSimplifiedStaticLighting;
 uniform int ptPreventOverlighting;
+uniform int ptPerfFastTracing;
+uniform int ptFeatSpectral;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -36,7 +38,7 @@ WorldLight fetchStaticLight(int index) {
 }
 
 void main() {
-  // 4x tile resolution (each texel is 0.25 x 0.25 tiles = 2x2 Starbound pixels), world-locked to tileGridOrigin!
+  // Keep crisp 4x tile resolution (cached; 0% steady-state cost) with fast 1-tap DDA
   vec2 gridPos = gl_FragCoord.xy * 0.25;
   ivec2 selfCell = ivec2(floor(gridPos));
 
@@ -47,7 +49,8 @@ void main() {
   vec3 staticSum = vec3(0.0);
   vec3 staticMax = vec3(0.0);
   int count = min(staticLightCount, 192);
-  bool simplifiedStatic = (ptSimplifiedStaticLighting != 0);
+  bool fastTrace = (ptPerfFastTracing != 0) || (ptSimplifiedStaticLighting != 0);
+  float effDisp = (ptFeatSpectral != 0) ? ptSpectralDispersion : -1.0;
 
   for (int i = 0; i < count; ++i) {
     WorldLight l = fetchStaticLight(i);
@@ -61,19 +64,19 @@ void main() {
 
     float dist = sqrt(distSq);
     float atten = computeLightAttenuation(l, toLight, dist, distSq) * areaW;
-    if (atten * l.intensity < 0.003)
+    if (atten * l.intensity < (fastTrace ? 0.005 : 0.003))
       continue;
 
     vec3 trans;
-    if (!simplifiedStatic && ptSoftShadowScale > 0.05 && dist > 0.45) {
+    if (!fastTrace && ptSoftShadowScale > 0.05 && dist > 0.45) {
       vec2 lightDir = toLight / max(dist, 1e-4);
       vec2 perpDir = vec2(-lightDir.y, lightDir.x);
       float penRad = min(l.emitterRadius * 0.55 * ptSoftShadowScale, dist * 0.35);
-      vec3 tA = traceSpectralTransmittance(gridPos, targetPos + perpDir * penRad, ptSpectralDispersion, ptPenetrationScale, 36);
-      vec3 tB = traceSpectralTransmittance(gridPos, targetPos - perpDir * penRad, ptSpectralDispersion, ptPenetrationScale, 36);
+      vec3 tA = traceSpectralTransmittance(gridPos, targetPos + perpDir * penRad, effDisp, ptPenetrationScale, 56);
+      vec3 tB = traceSpectralTransmittance(gridPos, targetPos - perpDir * penRad, effDisp, ptPenetrationScale, 56);
       trans = 0.5 * (tA + tB);
     } else {
-      trans = traceSpectralTransmittance(gridPos, targetPos, ptSpectralDispersion, ptPenetrationScale, simplifiedStatic ? 28 : 36);
+      trans = traceSpectralTransmittance(gridPos, targetPos, effDisp, ptPenetrationScale, 56);
     }
 
     float ndl = 1.0;
@@ -93,3 +96,4 @@ void main() {
 
   outColor = vec4(clamp(staticDirect, vec3(0.0), vec3(12.0)), 1.0);
 }
+

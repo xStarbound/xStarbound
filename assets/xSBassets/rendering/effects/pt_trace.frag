@@ -19,6 +19,10 @@ uniform float ptSoftShadowScale;
 uniform float ptWindowDiffusion;
 uniform int ptSimplifiedLighting;
 uniform int ptPreventOverlighting;
+uniform int ptPerfFastTracing;
+uniform int ptFeatGI;
+uniform int ptFeatBounces;
+uniform int ptFeatSpectral;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -36,26 +40,22 @@ void main() {
   ivec2 selfCell = ivec2(floor(gridPos));
 
   vec4 selfOpt = fetchSlopedOpticalAt(gridPos);
-  vec4 selfAlb = fetchTileAlbedo(selfCell);
-  vec4 selfBg  = fetchSlopedBackgroundAt(gridPos);
   vec4 selfEmit = fetchTileEmission(selfCell);
 
   bool inSolid = selfOpt.a >= 0.70;
   bool inTranslucent = (selfOpt.a > 0.01 && selfOpt.a < 0.70);
   vec2 surfNormal = inSolid ? estimateSurfaceNormal(selfCell) : vec2(0.0, 1.0);
+  bool fastTrace = (ptPerfFastTracing != 0);
+  bool spectralOn = (ptFeatSpectral != 0);
+  float effDisp = spectralOn ? ptSpectralDispersion : -1.0;
 
-  // Gentle 4-frame cyclic low-discrepancy jitter anchored smoothly in world space
-  // (eliminates 60Hz screen-space boiling and camera-pan shimmer!)
   vec2 worldSeed = mod(floor(worldPos * 2.0), 256.0);
   int cyclicFrame = frameIndex & 3;
   float ign = interleavedGradientNoise(worldSeed, cyclicFrame);
   float halton4 = (cyclicFrame == 0) ? 0.125 : ((cyclicFrame == 1) ? 0.625 : ((cyclicFrame == 2) ? 0.375 : 0.875));
 
   // =========================================================================
-  // 1) DIRECT LIGHTS: CACHED STATIC LIGHTS (1 FETCH) + LIVE DYNAMIC LIGHTS
-  //    Static furniture/block lights are pre-traced at 4x tile res in ptStaticDirect
-  //    (rebuilt only when tiles/static lights change or camera crosses a 16-tile step).
-  //    Dynamic lights (flashlights, flickering torches, projectiles, particles) are traced live!
+  // 1) DIRECT LIGHTS: CACHED STATIC LIGHTS + LIVE DYNAMIC LIGHTS
   // =========================================================================
   vec2 staticUv = clamp(gridPos / max(tileGridSize, vec2(1.0)), vec2(0.0), vec2(1.0));
   vec3 staticDirect = texture(ptStaticDirect, staticUv).rgb;
@@ -64,6 +64,7 @@ void main() {
   vec3 particleLight = vec3(0.0);
   int count = min(lightCount, 128);
   bool preventOver = (ptPreventOverlighting != 0);
+  float attenCutoff = fastTrace ? 0.005 : 0.0035;
 
   if (ptSimplifiedLighting != 0 && count > 0) {
     int clusterIdx[5];
@@ -89,20 +90,19 @@ void main() {
 
       float dist = sqrt(distSq);
       float atten = computeLightAttenuation(l, toLight, dist, distSq) * areaW * edgeFade;
-      if (atten * l.intensity < 0.0035)
+      if (atten * l.intensity < attenCutoff)
         continue;
 
       vec3 trans;
-      // 2-tap symmetric penumbra on the 3 dominant lights per cluster; fast 1-tap DDA on slots 3..4
-      if (slot < 3 && l.flags < 2.5 && ptSoftShadowScale > 0.05 && dist > 0.45) {
+      if (!fastTrace && slot < 3 && l.flags < 2.5 && ptSoftShadowScale > 0.05 && dist > 0.45) {
         vec2 lightDir = toLight / max(dist, 1e-4);
         vec2 perpDir = vec2(-lightDir.y, lightDir.x);
         float penRad = min(l.emitterRadius * 0.55 * ptSoftShadowScale, dist * 0.35);
-        vec3 tA = traceSpectralTransmittance(gridPos, targetPos + perpDir * penRad, ptSpectralDispersion, ptPenetrationScale, 32);
-        vec3 tB = traceSpectralTransmittance(gridPos, targetPos - perpDir * penRad, ptSpectralDispersion, ptPenetrationScale, 32);
+        vec3 tA = traceSpectralTransmittance(gridPos, targetPos + perpDir * penRad, effDisp, ptPenetrationScale, 36);
+        vec3 tB = traceSpectralTransmittance(gridPos, targetPos - perpDir * penRad, effDisp, ptPenetrationScale, 36);
         trans = 0.5 * (tA + tB);
       } else {
-        trans = traceSpectralTransmittance(gridPos, targetPos, ptSpectralDispersion, ptPenetrationScale, 32);
+        trans = traceSpectralTransmittance(gridPos, targetPos, effDisp, ptPenetrationScale, 36);
       }
 
       float ndl = 1.0;
@@ -121,7 +121,6 @@ void main() {
     }
 
     vec3 dynLight = preventOver ? combineSoftMaxLight(dynMax, dynSum) : dynSum;
-    // Composite secondary dynamic fill lights (slots 5..15) computed at tile-grid res in pt_direct (attachment 1).
     if (clusterIdx[4] >= 0) {
       vec2 fillUv = clamp(gridPos / max(ptDirectFillSize, vec2(1.0)), vec2(0.0), vec2(1.0));
       vec3 fillVal = texture(ptDirectFill, fillUv).rgb;
@@ -142,19 +141,19 @@ void main() {
 
       float dist = sqrt(distSq);
       float atten = computeLightAttenuation(l, toLight, dist, distSq) * areaW;
-      if (atten * l.intensity < 0.0035)
+      if (atten * l.intensity < attenCutoff)
         continue;
 
       vec3 trans;
-      if (l.flags < 2.5 && ptSoftShadowScale > 0.05 && dist > 0.45) {
+      if (!fastTrace && l.flags < 2.5 && ptSoftShadowScale > 0.05 && dist > 0.45) {
         vec2 lightDir = toLight / max(dist, 1e-4);
         vec2 perpDir = vec2(-lightDir.y, lightDir.x);
         float penRad = min(l.emitterRadius * 0.55 * ptSoftShadowScale, dist * 0.35);
-        vec3 tA = traceSpectralTransmittance(gridPos, targetPos + perpDir * penRad, ptSpectralDispersion, ptPenetrationScale, 32);
-        vec3 tB = traceSpectralTransmittance(gridPos, targetPos - perpDir * penRad, ptSpectralDispersion, ptPenetrationScale, 32);
+        vec3 tA = traceSpectralTransmittance(gridPos, targetPos + perpDir * penRad, effDisp, ptPenetrationScale, 36);
+        vec3 tB = traceSpectralTransmittance(gridPos, targetPos - perpDir * penRad, effDisp, ptPenetrationScale, 36);
         trans = 0.5 * (tA + tB);
       } else {
-        trans = traceSpectralTransmittance(gridPos, targetPos, ptSpectralDispersion, ptPenetrationScale, 32);
+        trans = traceSpectralTransmittance(gridPos, targetPos, effDisp, ptPenetrationScale, 36);
       }
 
       float ndl = 1.0;
@@ -178,38 +177,67 @@ void main() {
       : (staticDirect + dynResolved + particleLight);
 
   // =========================================================================
-  // 2) DIFFUSED ANGLED SUNLIGHT / MOONLIGHT (Deterministic 3-Ray Soft Fan -> Zero Edge Flicker!)
+  // 2) DIFFUSED ANGLED SUNLIGHT / MOONLIGHT (Hoisted localSky always lossless!)
   // =========================================================================
-  // 3 symmetric angled rays create smooth diagonal window & cave diffusion without 0/1 Monte Carlo flicker
-  float halfSpread = (0.18 + 0.16 * clamp(ptWindowDiffusion, 0.0, 2.0)) * max(0.35, ptSoftShadowScale);
-  float tinyJitter = (halton4 - 0.5) * (halfSpread * 0.18);
   vec3 skyLight = vec3(0.0);
-  const float fanOff[3] = float[3](-1.0, 0.0, 1.0);
-  const float fanW[3]   = float[3](0.275, 0.45, 0.275);
-  int skyFanSteps = clamp(int(20.0 * clamp(ptShaftLength, 0.5, 2.5) + 0.5), 14, 40);
-  for (int s = 0; s < 3; ++s) {
-    float a = fanOff[s] * halfSpread + tinyJitter;
-    float cs = cos(a);
-    float sn = sin(a);
-    vec2 sDir = vec2(sunDirection.x * cs - sunDirection.y * sn,
-                     sunDirection.x * sn + sunDirection.y * cs);
-    skyLight += evaluateSkyContribution(gridPos, sDir, ptSpectralDispersion, ptPenetrationScale, skyFanSteps) * fanW[s];
+  float worldY = tileGridOrigin.y + gridPos.y;
+  float aboveGround = smoothstep(undergroundLevel - 5.0, undergroundLevel + 2.0, worldY);
+  vec3 envLum = environmentLight + sunColor;
+  if (aboveGround > 0.001 && max(envLum.r, max(envLum.g, envLum.b)) > 0.002) {
+    vec3 localSky = evaluateLocalSkyFill(gridPos, selfOpt, effDisp, ptPenetrationScale);
+    if (fastTrace) {
+      float halfSpread = (0.16 + 0.14 * clamp(ptWindowDiffusion, 0.0, 2.0)) * max(0.35, ptSoftShadowScale);
+      float tinyJitter = (halton4 - 0.5) * (halfSpread * 0.28);
+      int skyFanSteps = clamp(int(14.0 * clamp(ptShaftLength, 0.5, 2.5) + 0.5), 10, 24);
+      vec3 sunAccum = vec3(0.0);
+      for (int s = 0; s < 2; ++s) {
+        float a = ((s == 0) ? -0.65 : 0.65) * halfSpread + tinyJitter;
+        float cs = cos(a);
+        float sn = sin(a);
+        vec2 sDir = vec2(sunDirection.x * cs - sunDirection.y * sn,
+                         sunDirection.x * sn + sunDirection.y * cs);
+        sunAccum += evaluateDirectionalSunRay(gridPos, sDir, effDisp, ptPenetrationScale, skyFanSteps);
+      }
+      skyLight = (localSky + sunAccum * 0.5) * aboveGround;
+    } else {
+      float halfSpread = (0.18 + 0.16 * clamp(ptWindowDiffusion, 0.0, 2.0)) * max(0.35, ptSoftShadowScale);
+      float tinyJitter = (halton4 - 0.5) * (halfSpread * 0.18);
+      int skyFanSteps = clamp(int(20.0 * clamp(ptShaftLength, 0.5, 2.5) + 0.5), 14, 40);
+      const float fanOff[3] = float[3](-1.0, 0.0, 1.0);
+      const float fanW[3]   = float[3](0.275, 0.45, 0.275);
+      vec3 sunAccum = vec3(0.0);
+      for (int s = 0; s < 3; ++s) {
+        float a = fanOff[s] * halfSpread + tinyJitter;
+        float cs = cos(a);
+        float sn = sin(a);
+        vec2 sDir = vec2(sunDirection.x * cs - sunDirection.y * sn,
+                         sunDirection.x * sn + sunDirection.y * cs);
+        sunAccum += evaluateDirectionalSunRay(gridPos, sDir, effDisp, ptPenetrationScale, skyFanSteps) * fanW[s];
+      }
+      skyLight = (localSky + sunAccum) * aboveGround;
+    }
   }
 
   // =========================================================================
-  // 3) MULTI-BOUNCE PATH-TRACED GI + OMNIDIRECTIONAL WINDOW DIFFUSION + TRANSLUCENCY
-  //    (Tightly stratified rays with tiny intra-stratum offset -> flicker-free multi-bounce!)
+  // 3) MULTI-BOUNCE PATH-TRACED GI (Lazy-Fetch DDA always lossless!)
   // =========================================================================
   vec3 indirectLight = vec3(0.0);
-  int numRays = clamp(int(ptRayCount + 0.5), 4, 24);
-  // Keep rays evenly locked around 360° with only a tiny sub-stratum phase shift per frame
+  int numRays = fastTrace
+      ? clamp(int(ptRayCount * 0.84 + 0.5), 4, 18)
+      : clamp(int(ptRayCount + 0.5), 4, 24);
   float stratumStep = TWO_PI / float(numRays);
   float baseAngle = (ign * 0.35 + halton4 * 0.65) * stratumStep;
 
-  int giMaxSteps = clamp(int(ptGiReach + 0.5), 12, 32);
+  int giMaxSteps = fastTrace
+      ? clamp(int(ptGiReach + 0.5), 12, 26)
+      : clamp(int(ptGiReach + 0.5), 12, 32);
   float giMaxDist = float(giMaxSteps);
+  float minT = fastTrace ? 0.03 : 0.014;
 
-  if (ptBounceIntensity > 0.01) {
+  bool giOn = (ptFeatGI != 0);
+  bool bouncesOn = (ptFeatBounces != 0);
+
+  if (giOn && ptBounceIntensity > 0.01) {
     for (int r = 0; r < 24; ++r) {
       if (r >= numRays)
         break;
@@ -246,74 +274,92 @@ void main() {
           break;
         }
 
-        vec2 midPos = gridPos + rayDir * (t + segLen * 0.5);
-        vec4 opt = fetchSlopedOpticalAt(midPos);
-        vec4 alb = fetchTileAlbedo(cell);
-        vec4 bg  = fetchSlopedBackgroundAt(midPos);
-        vec4 emit = fetchTileEmission(cell);
+        vec4 opt = fetchTileOptical(cell);
+        if (opt.a > 0.01) {
+          int fgMask = int(fetchTileShape(cell).r * 255.0 + 0.5);
+          if (fgMask != 0) {
+            vec2 midPos = gridPos + rayDir * (t + segLen * 0.5);
+            opt *= evalSlopeMaskCoverage(fract(midPos), fgMask);
+          }
+        }
 
-        if (stepIdx > 0 && max(emit.r, max(emit.g, emit.b)) > 0.008) {
-          float distFade = 1.0 / (1.0 + t * 0.14);
-          rayRadi += T * emit.rgb * min(segLen, 1.0) * (1.25 * distFade);
+        if (stepIdx > 0 && (!fastTrace || stepIdx <= 4 || (stepIdx & 1) == 1)) {
+          vec4 emit = fetchTileEmission(cell);
+          if (max(emit.r, max(emit.g, emit.b)) > 0.008) {
+            float distFade = 1.0 / (1.0 + t * 0.14);
+            float emitW = (!fastTrace || stepIdx <= 4) ? 1.25 : 2.25;
+            rayRadi += T * emit.rgb * min(segLen, 1.0) * (emitW * distFade);
+          }
         }
 
         if (opt.a >= 0.70) {
-          // --- SOLID BLOCK INTERACTION (Colored Multi-Bounce GI + Subsurface Penetration) ---
-          vec3 sigma = shapeSpectralAbsorption(opt.rgb, opt.a, ptSpectralDispersion, ptPenetrationScale);
+          vec3 sigma = shapeSpectralAbsorption(opt.rgb, opt.a, effDisp, ptPenetrationScale);
 
           if (stepIdx == 0) {
             float entryFactor = 0.14 + 0.34 * clamp(segLen, 0.0, 1.0);
             T *= exp(-sigma * (segLen * entryFactor));
           } else {
             hitSolidWall = true;
-            vec3 hitAlbedo = max(alb.rgb, vec3(0.06));
+            if (!bouncesOn)
+              break;
+            vec4 alb = fetchTileAlbedo(cell);
+            vec3 hitAlbedo = spectralOn ? max(alb.rgb, vec3(0.06)) : vec3(max(luminance(alb.rgb), 0.06));
             float refl = 0.44 + 0.76 * alb.a;
-            // ptDirect already contains Direct + Infinite Multi-Bounce GI!
             vec3 faceRad = max(sampleDirectCache(cell), sampleDirectCache(prevCell) * 0.90);
             float distAtten = 1.0 / (1.0 + t * 0.06);
             rayRadi += T * hitAlbedo * refl * faceRad * distAtten;
 
-            // Continue penetrating with Beer-Lambert spectral attenuation for subsurface light bleed
             T *= exp(-sigma * segLen);
+            if (fastTrace && max(T.r, max(T.g, T.b)) < 0.08)
+              break;
           }
         } else if (opt.a > 0.01) {
-          // --- TRANSLUCENT / SEMI-TRANSPARENT BLOCK OR LIQUID (glass, slime, jelly, ice, water) ---
-          vec3 sigma = shapeSpectralAbsorption(opt.rgb, opt.a, ptSpectralDispersion, ptPenetrationScale);
+          vec3 sigma = shapeSpectralAbsorption(opt.rgb, opt.a, effDisp, ptPenetrationScale);
           float entryScale = (stepIdx == 0) ? 0.40 : 1.0;
           vec3 stepT = exp(-sigma * (segLen * entryScale));
 
-          vec3 mediumTint = max(alb.rgb, vec3(0.18));
-          vec3 mediumRad = sampleDirectCache(cell);
-          vec3 absorbedFraction = max(vec3(1.0) - stepT, vec3(0.0));
-          float scatterFactor = (opt.a > 0.25) ? (0.50 + 0.55 * alb.a) : (0.35 + 0.45 * alb.a);
-          float distAtten = 1.0 / (1.0 + t * 0.075);
+          if (bouncesOn) {
+            vec4 alb = fetchTileAlbedo(cell);
+            vec3 mediumTint = spectralOn ? max(alb.rgb, vec3(0.18)) : vec3(max(luminance(alb.rgb), 0.18));
+            vec3 mediumRad = sampleDirectCache(cell);
+            vec3 absorbedFraction = max(vec3(1.0) - stepT, vec3(0.0));
+            float scatterFactor = (opt.a > 0.25) ? (0.50 + 0.55 * alb.a) : (0.35 + 0.45 * alb.a);
+            float distAtten = 1.0 / (1.0 + t * 0.075);
 
-          rayRadi += T * mediumTint * mediumRad * absorbedFraction * (scatterFactor * distAtten * ptTranslucencyGlow);
+            rayRadi += T * mediumTint * mediumRad * absorbedFraction * (scatterFactor * distAtten * ptTranslucencyGlow);
+          }
           T *= stepT;
         } else {
-          // --- OPEN AIR: Omnidirectional Window & Sky Diffusion + Background Wall Bounce! ---
           if (stepIdx > 0) {
             float cellWorldY = tileGridOrigin.y + float(cell.y);
-            if (bg.a < 0.92 && cellWorldY > undergroundLevel && !hitSkyWindow) {
-              // Window or open sky tile radiates soft diffused daylight in ALL directions (sideways, up, down!)
-              hitSkyWindow = true;
-              bool isGlassWin = bg.a > 0.08;
-              vec3 winTint = isGlassWin
-                  ? mix(vec3(1.0), max(bg.rgb, vec3(0.22)), 0.65) * 0.78
-                  : vec3(1.0);
-              float skyDistAtten = exp(-t * 0.075) / (1.0 + t * 0.08);
-              float diffBoost = 0.55 + 0.45 * clamp(ptWindowDiffusion, 0.0, 2.0);
-              rayRadi += T * environmentLight * winTint * (skyDistAtten * diffBoost);
-            } else if (bg.a >= 0.5) {
-              vec3 bgRad = sampleDirectCache(cell);
-              float bgDistAtten = 1.0 / (1.0 + t * 0.12);
-              rayRadi += T * max(bg.rgb, vec3(0.18)) * bgRad * (0.095 * segLen * bgDistAtten);
+            bool needSkyCheck = (!hitSkyWindow && cellWorldY > undergroundLevel);
+            bool doBgSample = bouncesOn && (!fastTrace || (stepIdx & 1) == 1);
+            if (needSkyCheck || doBgSample) {
+              vec4 bg = fastTrace
+                  ? fetchTileBackground(cell)
+                  : fetchSlopedBackgroundAt(gridPos + rayDir * (t + segLen * 0.5));
+              if (needSkyCheck && bg.a < 0.92) {
+                hitSkyWindow = true;
+                bool isGlassWin = bg.a > 0.08;
+                vec3 winTint = (isGlassWin && spectralOn)
+                    ? mix(vec3(1.0), max(bg.rgb, vec3(0.22)), 0.65) * 0.78
+                    : (isGlassWin ? vec3(0.78) : vec3(1.0));
+                float skyDistAtten = exp(-t * 0.075) / (1.0 + t * 0.08);
+                float diffBoost = 0.55 + 0.45 * clamp(ptWindowDiffusion, 0.0, 2.0);
+                rayRadi += T * environmentLight * winTint * (skyDistAtten * diffBoost);
+              } else if (doBgSample && bg.a >= 0.5) {
+                vec3 bgRad = sampleDirectCache(cell);
+                float bgDistAtten = 1.0 / (1.0 + t * 0.12);
+                float bgW = fastTrace ? 0.19 : 0.095;
+                vec3 bgColor = spectralOn ? max(bg.rgb, vec3(0.18)) : vec3(max(luminance(bg.rgb), 0.18));
+                rayRadi += T * bgColor * bgRad * (bgW * segLen * bgDistAtten);
+              }
             }
           }
-          T *= exp(-vec3(0.014, 0.015, 0.017) * segLen);
+          T *= max(vec3(0.0), vec3(1.0) - vec3(0.014, 0.015, 0.017) * segLen);
         }
 
-        if (max(T.r, max(T.g, T.b)) < 0.014)
+        if (max(T.r, max(T.g, T.b)) < minT)
           break;
 
         prevCell = cell;
@@ -330,9 +376,7 @@ void main() {
         }
       }
 
-      // Far-field enclosure bounce: if a ray traveled across a large open room without hitting a wall,
-      // harvest the infinite-bounce GI cache at its endpoint so large lit halls illuminate smoothly in the center!
-      if (!hitSolidWall && !hitSkyWindow && isCellInGrid(prevCell)) {
+      if (bouncesOn && !hitSolidWall && !hitSkyWindow && isCellInGrid(prevCell)) {
         vec3 farRad = sampleDirectCache(prevCell);
         rayRadi += T * farRad * 0.48;
       }
@@ -348,6 +392,7 @@ void main() {
   // =========================================================================
   vec3 localEmission = selfEmit.rgb * 1.15;
   if (inTranslucent && ptTranslucencyGlow > 0.01) {
+    vec4 selfAlb = fetchTileAlbedo(selfCell);
     vec3 internalScatter = max(selfAlb.rgb, vec3(0.22)) * (directLight + skyLight + indirectLight) * (0.18 * selfAlb.a * ptTranslucencyGlow);
     indirectLight += internalScatter;
   }
@@ -359,8 +404,6 @@ void main() {
       ? (1.0 / (1.0 + max(baseDirect.r, max(baseDirect.g, baseDirect.b)) * 0.45))
       : 1.0;
   vec3 totalLight = baseDirect + indirectLight * indirectScale;
-  // Store clean continuous optical occupancy only (no discontinuous albedo hash that triggers false disocclusion on pan!)
-  float opticalSignature = selfOpt.a;
 
-  outColor = vec4(clamp(totalLight, vec3(0.0), vec3(12.0)), opticalSignature);
+  outColor = vec4(clamp(totalLight, vec3(0.0), vec3(12.0)), selfOpt.a);
 }
