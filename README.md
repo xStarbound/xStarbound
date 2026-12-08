@@ -246,6 +246,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Phantasy Starbound Title](https://steamcommunity.com/sharedfiles/filedetails/?id=3475986947) — OpenStarbound title screen replacement mod that should be supported by xStarbound; report any visual issues.
 - [Planet Search](https://steamcommunity.com/sharedfiles/filedetails/?id=3269792617) — fully supported by xStarbound.
 - [PuppetLab!](https://steamcommunity.com/sharedfiles/filedetails/?id=3836960204) and [PuppetLab Lite!](https://steamcommunity.com/sharedfiles/filedetails/?id=3838312208) — these require xStarbound, OpenStarbound or oSBM for clipboard support.
+- [Quality of Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3852523087) — requires xStarbound, Asterbound or OpenStarbound. xStarbound recommended. Not a client-side mod.
 - [Quest Library](https://steamcommunity.com/sharedfiles/filedetails/?id=3806638814) — requires xStarbound v4.7+, OpenStarbound v0.1.15+ or Asterbound.
 - [Quick Commands!](https://steamcommunity.com/sharedfiles/filedetails/?id=3145473452) — requires xStarbound v5.0+, OpenStarbound or Asterbound.
 - [Quick Select](https://steamcommunity.com/sharedfiles/filedetails/?id=3814429020) ([GitHub](https://github.com/notSagyo/quick-select)) — requires xStarbound, Asterbound, oSBM or OpenStarbound. Consider binding the quick select key to the middle mouse button for Minecraft-like UX.
@@ -272,6 +273,8 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Starbound Item Finder](https://steamcommunity.com/sharedfiles/filedetails/?id=3782116674) — requires xStarbound, Asterbound, oSBM or OpenStarbound. If using xStarbound v4.6+ or OpenStarbound v0.1.16+, uses the new mod storage feature to significantly reduce in-game lag from this mod.
   - _Note:_ If you're running a large modpack on xClient, consider upping `"maxModDataSize"` from its default of `4194304` (4 megabytes) to something larger (say, 16 MiB) by adding `"maxModDataSize": 16777216` (or any other number of bytes) to your `xsbinit.config` (normally found in the same folder as `xclient`/`xclient.exe`).
 - [Starburst Rework T6 Armor Recipe Patch](https://steamcommunity.com/sharedfiles/filedetails/?id=3472326270) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
+- [Starlu's Colony Overhaul](https://steamcommunity.com/sharedfiles/filedetails/?id=3852409541) and its [Chinese localisation](https://steamcommunity.com/sharedfiles/filedetails/?id=3852414358) — full functionality, including interactable object configuration for NPCs, requires xStarbound, Asterbound or OpenStarbound. Functionality is significantly more limited on retail.
+  - _Note:_ The one feature of this mod that lacks xStarbound support is NPC renaming, which requires non-retail Asterbound/OpenStarbound netcode; the mod's code gracefully degrades in that case. To set villager NPC names, use [NpcSpawner+](https://steamcommunity.com/sharedfiles/filedetails/?id=895140470) or a client-side fork to spawn NPCs with custom names, or swap to an Asterbound/OpenStarbound client/server.
 - [StarTechUltimateUpgrade](https://steamcommunity.com/sharedfiles/filedetails/?id=3781692656) — xStarbound, Asterbound, oSBM or OpenStarbound is required because of the «use other techs with Nanofield» functionality.
 - [Subspace Black Market](https://steamcommunity.com/sharedfiles/filedetails/?id=3764065766) — requires xStarbound, Asterbound, oSBM or OpenStarbound for an item-related `root` call.
 - [Swap & Save](https://steamcommunity.com/sharedfiles/filedetails/?id=3828770356) — requires xStarbound v4.6+, Asterbound or OpenStarbound v0.1.16+ for JSON mod storage.
@@ -305,13 +308,11 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - **OpenStarbound shader mods:** These are now supported on xStarbound as of v4.8/v5.0. These mods include:
   - [Aberration Palette Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431152501).
   - [AR's Shader's Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3487232242).
-- [Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151049).
+  - [Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151049).
   - [Far Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3511613628).
   - [Psychedelic Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3573193020).
   - [NostalgiaLights](https://steamcommunity.com/sharedfiles/filedetails/?id=3845859384).
   - [Recolour Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151263).
-
-  For _Almandine Edits_, see _Mod incompatibilities_ below.
 
 The following «[oSB]»- or «[OpenStarbound]»-tagged mods either do not actually require OpenStarbound (or xStarbound, or oSBM) for any part of their intended functionality, or only «require» OpenStarbound or xStarbound in the sense that they are designed for clients that support extended cosmetic slots, overlays or underlays:
 
@@ -415,7 +416,7 @@ The following OpenStarbound mods have an author who is actively hostile to xStar
 
 While the above mods may be compatible with xStarbound (with or without xSBCompat), no xSBCompat patch will be made for these mods due to the hostility of their author.
 
-Currently, no known mods are Asterbound- or oSBM-only, aside from Asterbound's compatibility shims.
+Currently, no known mods are Asterbound- or oSBM-only, aside from Asterbound's compatibility shims. In terms of general compatibility caveats, Asterbound shader mods are not compatible with xStarbound or OpenStarbound because Asterbound uses Vulkan.
 
 The following mods depend on a Starbound fork other than xStarbound, Asterbound, oSBM or mainline OpenStarbound:
 
