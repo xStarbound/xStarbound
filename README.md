@@ -205,6 +205,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Custom Ship Capsule](https://steamcommunity.com/sharedfiles/filedetails/?id=3740868265) — requires xStarbound, Asterbound, oSBM or OpenStarbound. In multiplayer, must be installed on the server.
 - [Disable Parallax](https://steamcommunity.com/sharedfiles/filedetails/?id=3748974083) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Double-Tap Hotkey](https://steamcommunity.com/sharedfiles/filedetails/?id=3706488418) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
+- [DPS Meter & Boss Recap](https://steamcommunity.com/sharedfiles/filedetails/?id=3852823437) — requires xStarbound, Asterbound or OpenStarbound for modded boss support. On xStarbound, like other forks, this mod also uses a somewhat nicer «OSB» rendering mode for its overlays.
 - [Drop pixels on death](https://steamcommunity.com/sharedfiles/filedetails/?id=3350355857) ([GitHub](https://github.com/bongus-jive/drop-money-on-death)) — requires xStarbound, Asterbound, oSBM or OpenStarbound to detect a dead character's current difficulty.
 - [Dump IDs to log](https://steamcommunity.com/sharedfiles/filedetails/?id=3333016442&searchtext=) ([GitHub](https://github.com/bongus-jive/dump-ids)) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Enhanced Storage Cumulative Patch](https://steamcommunity.com/sharedfiles/filedetails/?id=3432475751) — ditto.
