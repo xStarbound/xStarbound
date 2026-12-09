@@ -391,21 +391,19 @@ xSBCompat also fixes bugs in the following retail mods that are unrelated to xSt
 
 > **Note:** If you're removing these mods from your modpack, only the ones explicitly called out as «Affects saves» or «Removal caveats» may affect save data or have other caveats when removed; all other incompatible mods are safe to remove.
 
-The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due to reliance on OpenStarbound-only features, security issues, visual glitches or other bugs:
+The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due to their reliance on OpenStarbound-specific features, implementations or bugs:
 
 - [AI Crew](https://steamcommunity.com/sharedfiles/filedetails/?id=3802136597) — uses OpenStarbound's version of `http`, not xStarbound's. If you really want compatibility, ask about an xSBCompat wrapper.
 - [Betabound CosmicExt Quests Fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3747815781) — its CosmicExt dependency (see below) is not compatible with xStarbound.
-- [Camera Look+](https://steamcommunity.com/sharedfiles/filedetails/?id=3386502382) — depends on an obsolete DLL mod. Use [Camera Look++](https://steamcommunity.com/sharedfiles/filedetails/?id=3754903454) (see _Supported xStarbound, Asterbound, oSBM and OpenStarbound mods_ above) instead.
+- [Character Color Wheel](https://steamcommunity.com/sharedfiles/filedetails/?id=3852979274) — requires OpenStarbound's nightly-only `/editor` implementation. Not compatible with xStarbound, Asterbound, oSBM or stable OpenStarbound. It's recommended to use [Character Editor](https://steamcommunity.com/sharedfiles/filedetails/?id=3782196111) instead.
 - [CosmicExt](https://steamcommunity.com/sharedfiles/filedetails/?id=3632179576) — this OpenStarbound mod's compiled Lua 5.3 bytecode (yes, all the scripts are bytecode!) is not compatible with xStarbound's Pluto interpreter for security reasons, and will log errors.
 - [Crafting Overhaul](https://steamcommunity.com/sharedfiles/filedetails/?id=3659637859) — OpenStarbound mod with the same author as CosmicExt. Also has compiled bytecode.
 - [Crew Band](https://steamcommunity.com/sharedfiles/filedetails/?id=3791721686) — not compatible with xStarbound because it depends on Asterbound/OpenStarbound/oSBM's `songbook` callbacks _and_ retail-incompatible netcode (meaning an Asterbound or OpenStarbound server is _required_). Consider using xClient's retail-netcode-compatible multi-character support (optionally with xPlayer or This Squad of Mine) instead.
-- [Futara's Dragon Pixel Full Bright Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=2422986190) — not compatible with xStarbound or any other major fork because retail shaders are no longer supported by the forks. That said, all major forks include this shader's main feature, fullbright for pixels with an alpha value of 254 (or `fe` in hexadecimal); this «alpha fullbright» can be disabled if desired in xClient's shaders menu under xShade. If requested, a compatibility shim for retail shaders may be added to xSBCompat.
 - [Light Limiter](https://steamcommunity.com/sharedfiles/filedetails/?id=3470727854) — neither compatible with nor necessary on xStarbound for obvious reasons.
 - [OpenStarbound Revert](https://steamcommunity.com/sharedfiles/filedetails/?id=3509533339) — ditto.
 - [OpenUI](https://steamcommunity.com/workshop/filedetails/?id=3546647977), its [Race Extender](https://steamcommunity.com/sharedfiles/filedetails/?id=3546654953) and other OpenUI extensions — these have glaring visual issues (namely, the main settings dialogue, server connection dialogue and escape/pause menu) that warrant placing these mods under _Mod incompatibilities_.
-- [Optimizebound](https://steamcommunity.com/sharedfiles/filedetails/?id=902555153) and its [two](https://steamcommunity.com/sharedfiles/filedetails/?id=2954344118) [counterparts](https://steamcommunity.com/sharedfiles/filedetails/?id=2954354494) — their PNG compression does not play well with xClient's hardware cursor, potentially making it invisible. Use `/cursor off` if you want to use these mods.
 - [Slow Movement](https://steamcommunity.com/sharedfiles/filedetails/?id=3847884010) — depends on a patch to OpenStarbound's Mod Binds dialogue. Several settings are not visible or changeable with xStarbound's equivalent. Roleplayers should consider using FezzedTech on xStarbound instead for similar functionality.
-- [Stuck Energy Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3840290285) — is a fix for a (now) stable-OpenStarbound-only bug (which may also manifest on oSBM) that has been fixed as of xStarbound v4.7.0.4, and is therefore redundant on xStarbound.
+- [Stuck Energy Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3840290285) — is a fix for a (now) stable-OpenStarbound-only bug (which may also manifest on oSBM). Redundant on xStarbound, Asterbound and retail Starbound.
 - [Text to Speech Droids](https://steamcommunity.com/sharedfiles/filedetails/?id=2933125939) — depends on an obsolete DLL mod. Won't do anything.
 
 The following OpenStarbound mods have an author who is actively hostile to xStarbound and potentially Asterbound:
@@ -426,6 +424,7 @@ The following mods depend on a Starbound fork other than xStarbound, Asterbound,
 
 The following mods are dependent on legacy DLLs and thus at least partially _incompatible_ with xStarbound:
 
+- [Camera Look+](https://steamcommunity.com/sharedfiles/filedetails/?id=3386502382) — depends on an obsolete DLL mod. Use [Camera Look++](https://steamcommunity.com/sharedfiles/filedetails/?id=3754903454) (see _Supported xStarbound, Asterbound, oSBM and OpenStarbound mods_ above) instead.
 - [Remote Module](https://steamcommunity.com/sharedfiles/filedetails/?id=2943917766) — requires a Windows DLL attached to retail Starbound, so it won't work and is likely to log script errors.
 - [Русификатор Zoom Keybinds](https://steamcommunity.com/sharedfiles/filedetails/?id=2980671752) — technically fully compatible, but the mod it patches isn't compatible anyway.
 - [Unitilities | Lua Modding Library](https://steamcommunity.com/sharedfiles/filedetails/?id=2826961297) — the Hasibound-DLL-specific functionality is not supported by xStarbound.
@@ -433,9 +432,11 @@ The following mods are dependent on legacy DLLs and thus at least partially _inc
 - [Zoom Keybinds](https://steamcommunity.com/sharedfiles/filedetails/?id=2916058850) — will log script errors (xStarbound has differently named callbacks) and is redundant anyway because xStarbound already fully supports this feature.
 - Mods that patch in DLL-based «body dynamics» support for other mods. These won't do anything.
 
-The following retail mods are _NOT_ fully compatible with xStarbound due to redundancy:
+The following retail mods are _NOT_ fully compatible with xStarbound due to redundancy or visual issues:
 
 - [1x UI scaling](https://steamcommunity.com/sharedfiles/filedetails/?id=1782208070), [3x UI scaling](https://steamcommunity.com/sharedfiles/filedetails/?id=2681858844), [4x UI scaling](https://steamcommunity.com/sharedfiles/filedetails/?id=2870596125) and other UI scaling mods — these won't do anything and are redundant. Any non-scaling features in such mods should still work though.
+- [Futara's Dragon Pixel Full Bright Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=2422986190) — not compatible with xStarbound or any other major fork because retail shaders are no longer supported by the forks. That said, all major forks include this shader's main feature, fullbright for pixels with an alpha value of 254 (or `fe` in hexadecimal); this «alpha fullbright» can be disabled if desired in xClient's shaders menu under xShade. If requested, a compatibility shim for retail shaders may be added to xSBCompat.
+- [Optimizebound](https://steamcommunity.com/sharedfiles/filedetails/?id=902555153) and its [two](https://steamcommunity.com/sharedfiles/filedetails/?id=2954344118) [counterparts](https://steamcommunity.com/sharedfiles/filedetails/?id=2954354494) — their PNG compression does not play well with xClient's hardware cursor, potentially making it invisible. Use `/cursor off` if you want to use these mods.
 
 </details>
 
