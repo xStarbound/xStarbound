@@ -509,14 +509,9 @@ public:
       indent();
     }
 
-    write('"');
-    char32_t c = *s;
-    while (c && len) {
-      write(c);
-      c = *++s;
-      --len;
-    }
-    write('"');
+    // @LumiKalt: Fixed retail bug where quotes, backslashes and certain other characters in object key strings were not
+    // properly escaped, which can lead to invalid JSON if those are used within keys in an internal JSON representation.
+    writeQuoted(s, len);
     if (m_pretty)
       write(' ');
   }
@@ -543,7 +538,10 @@ public:
 
   void putString(char32_t const* s, size_t len) {
     startValue();
+    writeQuoted(s, len);
+  }
 
+  void writeQuoted(char32_t const* s, size_t len) {
     write('"');
     char32_t c = *s;
     while (len > 0) {
