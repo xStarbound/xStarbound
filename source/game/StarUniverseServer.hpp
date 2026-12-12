@@ -118,6 +118,9 @@ public:
 
   Maybe<String> clientTeam(ConnectionId clientId) const;
 
+  // Used by the scripted team callbacks. Only exposed to Lua if `"allowScriptedTeams"` is true.
+  TeamManagerPtr teamManager() const;
+
   void addPendingChatMessage(ConnectionId clientId, ChatReceivedMessage const& chatMessage);
 
   SystemLocation clientShipLocation(ConnectionId clientId) const;

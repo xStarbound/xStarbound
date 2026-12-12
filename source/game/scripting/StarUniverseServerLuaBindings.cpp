@@ -1,7 +1,9 @@
 #include "StarUniverseServerLuaBindings.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarLuaGameConverters.hpp"
+#include "StarRoot.hpp"
 #include "StarSystemWorld.hpp"
+#include "StarTeamManager.hpp"
 #include "StarUniverseServer.hpp"
 #include "StarUuid.hpp"
 #include "StarWarping.hpp"
@@ -97,6 +99,90 @@ LuaCallbacks LuaBindings::makeUniverseServerCallbacks(UniverseServer* universe) 
       universe->setServerDataPath(path, *value);
     else
       universe->eraseServerDataPath(path);
+  });
+
+  // Scripted team management. Lets server-side scripts create teams and move players
+  // between them without invitations. Every callback here throws a Lua error unless `"allowScriptedTeams"` is
+  // set to `true` in the server config. Clients pick up the change on their next periodic team status pull.
+  auto requireScriptedTeams = []() {
+    if (!Root::singleton().configuration()->get("allowScriptedTeams").optBool().value(false))
+      throw StarException("Scripted team management is disabled. Set \"allowScriptedTeams\" to true in the server config to enable it.");
+  };
+  auto parseTeamUuid = [](String const& hex) -> Maybe<Uuid> {
+    try {
+      return Uuid(hex);
+    } catch (UuidException const&) {
+      return {};
+    }
+  };
+
+  // Returns whether scripted team management is enabled on this server.
+  callbacks.registerCallback("scriptedTeamsEnabled", []() -> bool {
+    return Root::singleton().configuration()->get("allowScriptedTeams").optBool().value(false);
+  });
+
+  // Creates a new team led by the given client, removing them from any current team first.
+  // @return The new team's UUID, or nil if the client isn't connected or isn't registered with the team manager yet.
+  callbacks.registerCallback("createTeam", [universe, requireScriptedTeams](ConnectionId leaderId) -> Maybe<String> {
+    requireScriptedTeams();
+    if (auto leaderUuid = universe->uuidForClient(leaderId)) {
+      if (auto teamUuid = universe->teamManager()->scriptCreateTeam(*leaderUuid))
+        return teamUuid->hex();
+    }
+    return {};
+  });
+
+  // Adds the given client to an existing team, removing them from any other team.
+  // @return true on success (or if already a member), false if the client or team doesn't exist or the team is full.
+  callbacks.registerCallback("addToTeam", [universe, requireScriptedTeams, parseTeamUuid](ConnectionId clientId, String const& teamUuidHex) -> bool {
+    requireScriptedTeams();
+    auto playerUuid = universe->uuidForClient(clientId);
+    auto teamUuid = parseTeamUuid(teamUuidHex);
+    if (!playerUuid || !teamUuid)
+      return false;
+    return universe->teamManager()->scriptAddToTeam(*playerUuid, *teamUuid);
+  });
+
+  // Removes the given client from their current team. A team left with one or fewer members is disbanded.
+  // @return true if the client was in a team.
+  callbacks.registerCallback("removeFromTeam", [universe, requireScriptedTeams](ConnectionId clientId) -> bool {
+    requireScriptedTeams();
+    if (auto playerUuid = universe->uuidForClient(clientId))
+      return universe->teamManager()->scriptRemoveFromTeam(*playerUuid);
+    return false;
+  });
+
+  // Makes the given client the leader of their current team.
+  // @return true if the client was in a team.
+  callbacks.registerCallback("setTeamLeader", [universe, requireScriptedTeams](ConnectionId clientId) -> bool {
+    requireScriptedTeams();
+    if (auto playerUuid = universe->uuidForClient(clientId))
+      return universe->teamManager()->scriptMakeLeader(*playerUuid);
+    return false;
+  });
+
+  // Gets a team's leader and members.
+  // @return nil if no such team exists, otherwise `{leaderUuid = "...", leader = <clientId or nil>,
+  //   members = {{uuid = "...", clientId = <clientId or nil>}, ...}}`.
+  callbacks.registerCallback("teamInfo", [universe, requireScriptedTeams, parseTeamUuid](String const& teamUuidHex) -> Json {
+    requireScriptedTeams();
+    auto teamUuid = parseTeamUuid(teamUuidHex);
+    if (!teamUuid)
+      return Json();
+    auto info = universe->teamManager()->scriptTeamInfo(*teamUuid);
+    if (!info)
+      return Json();
+    JsonArray members;
+    for (auto const& memberUuid : info->second) {
+      JsonObject member{{"uuid", memberUuid.hex()}};
+      if (auto memberId = universe->clientForUuid(memberUuid))
+        member["clientId"] = *memberId;
+      members.append(std::move(member));
+    }
+    JsonObject result{{"leaderUuid", info->first.hex()}, {"members", std::move(members)}};
+    if (auto leaderId = universe->clientForUuid(info->first))
+      result["leader"] = *leaderId;
+    return result;
   });
 
   return callbacks;
