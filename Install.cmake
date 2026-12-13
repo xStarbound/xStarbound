@@ -55,6 +55,18 @@ elseif(STAR_SYSTEM_MACOS)
             COMPONENT Client
     )
 
+elseif(STAR_SYSTEM_FREEBSD)
+
+    # Same as Linux, but binaries go into 'bsd/' (or 'xsb-bsd/' if it exists).
+    if (EXISTS ${CMAKE_INSTALL_PREFIX}/xsb-bsd)
+        set(STAR_INSTALL_BINDIR xsb-bsd)
+        set(STAR_INSTALL_LIBDIR xsb-bsd)
+    else()
+        set(STAR_INSTALL_BINDIR bsd)
+        set(STAR_INSTALL_LIBDIR bsd)
+    endif()
+    set(STAR_INSTALL_DATADIR .)
+
 elseif(STAR_SYSTEM_LINUX OR STAR_SYSTEM_FAMILY_UNIX)
 
     # Check if an 'xsb-linux' directory exists. If so, use that. Otherwise, install the binaries into 'linux/'.
