@@ -31,7 +31,10 @@ public:
   ListMixin(value_type const* p, size_t count);
   template <typename InputIterator>
   ListMixin(InputIterator beg, InputIterator end);
-  explicit ListMixin(size_t len, const_reference s1 = value_type());
+  // Note: this takes value_type rather than const_reference because containers
+  // like std::vector<bool> have a proxy const_reference that cannot be
+  // implicitly constructed from value_type.
+  explicit ListMixin(size_t len, value_type const& s1 = value_type());
   ListMixin(initializer_list<value_type> list);
 
   void append(value_type e);
@@ -413,7 +416,7 @@ ListMixin<BaseList>::ListMixin(Base&& list)
   : Base(std::move(list)) {}
 
 template <typename BaseList>
-ListMixin<BaseList>::ListMixin(size_t len, const_reference s1)
+ListMixin<BaseList>::ListMixin(size_t len, value_type const& s1)
   : Base(len, s1) {}
 
 template <typename BaseList>

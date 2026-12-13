@@ -56,21 +56,24 @@ install(TARGETS xclient
         COMPONENT Client
 )
 
-# Install any linked, non-system libraries alongside the game executable.
-# This will include vcpkg-provided libraries, as they're residing in the binary dir.
-string(REGEX REPLACE "([][+.*()^])" "\\\\\\1" _regex_source_dir "${PROJECT_SOURCE_DIR}")
-string(REGEX REPLACE "([][+.*()^])" "\\\\\\1" _regex_binary_dir "${PROJECT_BINARY_DIR}")
-install(RUNTIME_DEPENDENCY_SET STAR_RUNTIME_DEPS
-        PRE_EXCLUDE_REGEXES
-            "libSDL2-2\.0\.so.*" # Only debug SDL2 library will be installed on Linux!
-            "api-ms-" "ext-ms-" # Virtual Windows runtime DLLs
-        POST_INCLUDE_REGEXES "^${_regex_source_dir}/client/.+" "^${_regex_binary_dir}/client/.+"
-        POST_EXCLUDE_REGEXES ".*"
-        LIBRARY DESTINATION ${STAR_INSTALL_LIBDIR}
-        RUNTIME DESTINATION ${STAR_INSTALL_LIBDIR}
-        FRAMEWORK DESTINATION ${STAR_INSTALL_LIBDIR}
-        COMPONENT Libraries
-)
+# All libraries come from the system package manager on FreeBSD, so there is nothing to bundle.
+if(NOT STAR_SYSTEM_FREEBSD)
+    # Install any linked, non-system libraries alongside the game executable.
+    # This will include vcpkg-provided libraries, as they're residing in the binary dir.
+    string(REGEX REPLACE "([][+.*()^])" "\\\\\\1" _regex_source_dir "${PROJECT_SOURCE_DIR}")
+    string(REGEX REPLACE "([][+.*()^])" "\\\\\\1" _regex_binary_dir "${PROJECT_BINARY_DIR}")
+    install(RUNTIME_DEPENDENCY_SET STAR_RUNTIME_DEPS
+            PRE_EXCLUDE_REGEXES
+                "libSDL2-2\.0\.so.*" # Only debug SDL2 library will be installed on Linux!
+                "api-ms-" "ext-ms-" # Virtual Windows runtime DLLs
+            POST_INCLUDE_REGEXES "^${_regex_source_dir}/client/.+" "^${_regex_binary_dir}/client/.+"
+            POST_EXCLUDE_REGEXES ".*"
+            LIBRARY DESTINATION ${STAR_INSTALL_LIBDIR}
+            RUNTIME DESTINATION ${STAR_INSTALL_LIBDIR}
+            FRAMEWORK DESTINATION ${STAR_INSTALL_LIBDIR}
+            COMPONENT Libraries
+    )
+endif()
 
 if(STAR_ENABLE_STEAM_INTEGRATION)
     install(FILES
