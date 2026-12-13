@@ -165,3 +165,45 @@ jobs:
         with:
           name: linux-x86_64-release
           path: dist/*
+
+  freebsd-debug:
+    name: FreeBSD 14.5 x86_64 Debug
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+
+      - name: Build Debug
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.5"
+          mem: 12288
+          cache-after-prepare: true
+          prepare: |
+            pkg install -y cmake ninja git pkgconf sdl2 png freetype2 libogg libvorbis opus glew mesa-libs libGLU libX11 libxcb libXrender libXi libxkbcommon
+          run: |
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DSTAR_BUILD_QT_TOOLS=OFF -DSTAR_ENABLE_STEAM_INTEGRATION=OFF -DSTAR_ENABLE_DISCORD_INTEGRATION=OFF
+            cmake --build build -j4
+
+  freebsd-release:
+    name: FreeBSD 14.5 x86_64 Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+
+      - name: Build Release
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.5"
+          mem: 12288
+          cache-after-prepare: true
+          prepare: |
+            pkg install -y cmake ninja git pkgconf sdl2 png freetype2 libogg libvorbis opus glew mesa-libs libGLU libX11 libxcb libXrender libXi libxkbcommon
+          run: |
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DSTAR_BUILD_QT_TOOLS=OFF -DSTAR_ENABLE_STEAM_INTEGRATION=OFF -DSTAR_ENABLE_DISCORD_INTEGRATION=OFF
+            cmake --build build -j2
