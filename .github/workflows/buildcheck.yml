@@ -168,7 +168,7 @@ jobs:
 
   freebsd-debug:
     if: false
-    name: FreeBSD 14.5 x86_64 Debug (with Tests)
+    name: FreeBSD 14.3 x86_64 Debug (with Tests)
     runs-on: ubuntu-latest
 
     steps:
@@ -179,7 +179,7 @@ jobs:
       - name: Set up FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
-          release: "14.5"
+          release: "14.3"
           mem: 12288
           copyback: true
           cache-after-prepare: true
@@ -212,7 +212,7 @@ jobs:
           path: dist/*
 
   freebsd-release:
-    name: FreeBSD 14.5 x86_64 Release
+    name: FreeBSD 14.3 x86_64 Release
     runs-on: ubuntu-latest
 
     steps:
@@ -223,7 +223,7 @@ jobs:
       - name: Set up FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
-          release: "14.5"
+          release: "14.3"
           mem: 12288
           copyback: true
           cache-after-prepare: true
