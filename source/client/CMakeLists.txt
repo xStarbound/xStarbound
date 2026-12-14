@@ -11,6 +11,7 @@ configure_file(xclient.rc.in ${CMAKE_CURRENT_BINARY_DIR}/xclient.rc @ONLY)
 add_executable(xclient WIN32
         StarClientApplication.cpp
         StarClientApplication.hpp
+        StarClientModSync.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/xclient.rc
 )
 
@@ -35,6 +36,12 @@ endif()
 add_custom_command(TARGET xclient POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/xsbinit.config.build" "$<TARGET_FILE_DIR:xclient>/xsbinit.config"
 )
+
+if(STAR_ENABLE_STEAM_INTEGRATION)
+    add_custom_command(TARGET xclient POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/scripts/steam_appid.txt" "$<TARGET_FILE_DIR:xclient>/steam_appid.txt"
+    )
+endif()
 
 # Also copy Steam/Discord SDK libraries over to the build dir on Windows. UNIX has RPATH for this.
 if (STAR_SYSTEM_WINDOWS)

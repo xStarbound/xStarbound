@@ -161,7 +161,9 @@ CharCreationPane::CharCreationPane(std::function<void(PlayerPtr)> requestCloseFu
 
   guiReader.registerCallback("species", [=](Widget* button) {
     size_t speciesChoice = convert<ButtonWidget>(button)->buttonGroupId();
-    if (speciesChoice < m_speciesList.size() && speciesChoice != m_speciesChoice) {
+    auto speciesDb = Root::singleton().speciesDatabase();
+    if (speciesChoice < m_speciesList.size() && speciesChoice != m_speciesChoice
+        && speciesDb->allSpecies().contains(m_speciesList[speciesChoice])) {
       m_speciesChoice = speciesChoice;
       if (!m_skipRandomisation) {
         m_speciesChanged = true;
@@ -233,8 +235,25 @@ CharCreationPane::CharCreationPane(std::function<void(PlayerPtr)> requestCloseFu
   } else {
     createPlayer();
 
+    // Only pick from species that are currently loaded in SpeciesDatabase,
+    // and hide any species buttons pointing to unloaded species (e.g. from UI patches).
+    auto speciesDb = root.speciesDatabase();
+    auto const& loadedSpecies = speciesDb->allSpecies();
+    List<size_t> validSpeciesIndices;
+    for (size_t i = 0; i < m_speciesList.size(); ++i) {
+      if (loadedSpecies.contains(m_speciesList[i])) {
+        validSpeciesIndices.append(i);
+      } else if (auto btn = findChild<ButtonWidget>(strf("species.{}", i))) {
+        btn->setEnabled(false);
+        btn->hide();
+      }
+    }
+
     RandomSource random;
-    m_speciesChoice = random.randu32() % m_speciesList.size();
+    if (!validSpeciesIndices.empty())
+      m_speciesChoice = validSpeciesIndices[random.randu32() % validSpeciesIndices.size()];
+    else
+      m_speciesChoice = random.randu32() % m_speciesList.size();
     m_genderChoice = random.randu32();
     m_modeChoice = 1;
     randomize();

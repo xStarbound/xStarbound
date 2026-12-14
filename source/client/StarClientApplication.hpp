@@ -12,6 +12,8 @@
 #include "StarCinematic.hpp"
 #include "StarKeyBindings.hpp"
 #include "StarMainApplication.hpp"
+#include "StarModProfileManager.hpp"
+#include "StarServerModSync.hpp"
 
 namespace Star {
 
@@ -92,6 +94,15 @@ private:
   void updateTitle(float dt);
   void updateRunning(float dt);
 
+  void initBootModSelection();
+  void initModProfileManager();
+  void switchSaveProfile(SaveDirectories const& dirs);
+  void beginMultiPlayerPrepare();
+  void updateMultiPlayerPrepare();
+  void cancelMultiPlayerPrepare();
+  void applyServerModSyncPlan(ServerModSyncPlan const& plan, ServerModList const& serverList);
+  void finishMultiPlayerPrepare();
+
   bool isActionTaken(InterfaceAction action) const;
   bool isActionTakenEdge(InterfaceAction action) const;
 
@@ -145,10 +156,33 @@ private:
   Maybe<PendingMultiPlayerConnection> m_pendingMultiPlayerConnection;
   Maybe<HostAddressWithPort> m_currentRemoteJoin;
 
+  struct ServerPrepareState {
+    enum class Phase {
+      Probing,
+      AwaitingSecurityWarning,
+      DownloadingWorkshopMods
+    };
+    Phase phase = Phase::Probing;
+    String displayAddress;
+    bool skipConnectionScreen = false;
+    ThreadFunction<ServerModProbeResult> probeThread;
+    ServerModList serverModList;
+    ServerModSyncPlan syncPlan;
+    StringList pendingWorkshopDownloads;
+    double downloadStartTime = 0.0;
+  };
+  ModProfileManagerPtr m_modProfileManager;
+  String m_activePlayerStorageDir;
+  String m_activeUniverseStorageDir;
+  shared_ptr<ServerPrepareState> m_serverPrepareState;
+  StringSet m_bootWorkshopDownloadRequested;
+  double m_bootWorkshopDownloadStart = 0.0;
+
   bool m_skipWorkshop = false;
   unsigned m_framesSkipped = 0;
 
   ListenerPtr m_reloadListener;
+  bool m_errorScreenReloadPending = false;
   StringMap<PostProcessGroup> m_postProcessGroups;
   List<PostProcessLayer> m_postProcessLayers;
   StringMap<size_t> m_labelledPostProcessLayers;

@@ -1,0 +1,126 @@
+{
+  "paneLayout" : {
+    "searchBarCanvas" : {
+      "type" : "canvas",
+      "rect" : [3, 187, 100, 203],
+      "captureMouseEvents" : false,
+      "captureKeyboardEvents" : false,
+      "zlevel" : 1
+    },
+
+    "searchInput" : {
+      "type" : "textbox",
+      "hint" : "Search mods...",
+      "callback" : "searchChanged",
+      "position" : [7, 190],
+      "maxWidth" : 88,
+      "zlevel" : 2
+    },
+
+    "sortButton" : {
+      "type" : "button",
+      "callback" : "cycleSort",
+      "caption" : "Default",
+      "base" : "/interface/xsb/modprofiles/btn62.png",
+      "hover" : "/interface/xsb/modprofiles/btn62hover.png",
+      "pressed" : "/interface/xsb/modprofiles/btn62press.png",
+      "pressedOffset" : [0, -1],
+      "position" : [101, 187],
+      "zlevel" : 2
+    },
+
+    "enabledCheckbox" : {
+      "type" : "button",
+      "pressedOffset" : [0, 0],
+      "position" : [180, 44],
+      "callback" : "toggleEnabled",
+      "base" : "/interface/optionsmenu/checkboxnocheck.png",
+      "hover" : "/interface/optionsmenu/checkboxnocheckhover.png",
+      "baseImageChecked" : "/interface/optionsmenu/checkboxcheck.png",
+      "hoverImageChecked" : "/interface/optionsmenu/checkboxcheckhover.png",
+      "checkable" : true,
+      "checked" : true
+    },
+
+    "enabledLabel" : {
+      "type" : "label",
+      "value" : "Enabled",
+      "position" : [193, 45],
+      "hAnchor" : "left",
+      "fontSize" : 8,
+      "color" : "#dddddd"
+    },
+
+    "localOnlyCheckbox" : {
+      "type" : "button",
+      "pressedOffset" : [0, 0],
+      "position" : [248, 44],
+      "callback" : "toggleLocalOnly",
+      "base" : "/interface/optionsmenu/checkboxnocheck.png",
+      "hover" : "/interface/optionsmenu/checkboxnocheckhover.png",
+      "baseImageChecked" : "/interface/optionsmenu/checkboxcheck.png",
+      "hoverImageChecked" : "/interface/optionsmenu/checkboxcheckhover.png",
+      "checkable" : true,
+      "checked" : false
+    },
+
+    "localOnlyLabel" : {
+      "type" : "label",
+      "value" : "Local Only",
+      "position" : [261, 45],
+      "hAnchor" : "left",
+      "fontSize" : 8,
+      "color" : "#dddddd"
+    },
+
+    "toggleNonLocalButton" : {
+      "type" : "button",
+      "callback" : "toggleAllNonLocal",
+      "caption" : "Non-Local: Off",
+      "fontSize" : 7,
+      "base" : "/interface/xsb/modprofiles/btn86.png",
+      "hover" : "/interface/xsb/modprofiles/btn86hover.png",
+      "pressed" : "/interface/xsb/modprofiles/btn86press.png",
+      "disabledImage" : "/interface/xsb/modprofiles/btn86disabled.png",
+      "pressedOffset" : [0, -1],
+      "position" : [180, 44]
+    },
+
+    "toggleAllModsButton" : {
+      "type" : "button",
+      "callback" : "toggleAllMods",
+      "caption" : "All Mods: Off",
+      "fontSize" : 7,
+      "base" : "/interface/xsb/modprofiles/btn78.png",
+      "hover" : "/interface/xsb/modprofiles/btn78hover.png",
+      "pressed" : "/interface/xsb/modprofiles/btn78press.png",
+      "disabledImage" : "/interface/xsb/modprofiles/btn78disabled.png",
+      "pressedOffset" : [0, -1],
+      "position" : [268, 44]
+    },
+
+    "applybutton" : {
+      "type" : "button",
+      "callback" : "applybutton",
+      "caption" : "Apply",
+      "base" : "/interface/xsb/modprofiles/btn62.png",
+      "hover" : "/interface/xsb/modprofiles/btn62hover.png",
+      "pressed" : "/interface/xsb/modprofiles/btn62press.png",
+      "disabledImage" : "/interface/xsb/modprofiles/btn62disabled.png",
+      "pressedOffset" : [0, -1],
+      "position" : [10, 16]
+    },
+
+    "statuslabel" : {
+      "type" : "label",
+      "value" : "",
+      "position" : [78, 20],
+      "hAnchor" : "left",
+      "vAnchor" : "bottom",
+      "fontSize" : 7,
+      "color" : "#b9b5b2"
+    }
+  },
+
+  "workshopWebLink" : "https://steamcommunity.com/app/211820/workshop/"
+}
