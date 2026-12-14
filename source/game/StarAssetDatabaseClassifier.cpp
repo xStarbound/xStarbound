@@ -109,7 +109,8 @@ RootDatabaseMask AssetDatabaseClassifier::classifyPath(String const& rawPath) {
     mask |= dbBit(RootDatabaseFlag::ImageMetadataDatabase) | dbBit(RootDatabaseFlag::ReloadListeners);
   if (ext == "lua" || ext == "pluto" || ext == "binds" || ext == "ttf" || ext == "otf"
       || ext == "frag" || ext == "vert" || ext == "glsl" || ext == "abc"
-      || ext == "ogg" || ext == "wav" || ext == "cursor" || ext == "cinematic")
+      || ext == "ogg" || ext == "wav" || ext == "cursor" || ext == "cinematic"
+      || ext == "config")
     mask |= dbBit(RootDatabaseFlag::ReloadListeners);
 
   // Path-based config mappings for databases that read specific config files or directories.
@@ -146,6 +147,42 @@ RootDatabaseMask AssetDatabaseClassifier::classifyPath(String const& rawPath) {
       || lowerPath.beginsWith("/cursors/") || lowerPath.beginsWith("/cinematics/"))
     mask |= dbBit(RootDatabaseFlag::ReloadListeners);
 
+  // Domain-prefixed .config files inside mod folders (e.g. /items/..., /objects/..., /npcs/...).
+  if (ext == "config") {
+    if (lowerPath.beginsWith("/items/"))
+      mask |= dbBit(RootDatabaseFlag::ItemDatabase);
+    else if (lowerPath.beginsWith("/objects/"))
+      mask |= dbBit(RootDatabaseFlag::ObjectDatabase);
+    else if (lowerPath.beginsWith("/monsters/"))
+      mask |= dbBit(RootDatabaseFlag::MonsterDatabase);
+    else if (lowerPath.beginsWith("/npcs/"))
+      mask |= dbBit(RootDatabaseFlag::NpcDatabase);
+    else if (lowerPath.beginsWith("/dungeons/"))
+      mask |= dbBit(RootDatabaseFlag::DungeonDefinitions);
+    else if (lowerPath.beginsWith("/biomes/"))
+      mask |= dbBit(RootDatabaseFlag::BiomeDatabase);
+    else if (lowerPath.beginsWith("/species/"))
+      mask |= dbBit(RootDatabaseFlag::SpeciesDatabase);
+    else if (lowerPath.beginsWith("/quests/"))
+      mask |= dbBit(RootDatabaseFlag::QuestTemplateDatabase);
+    else if (lowerPath.beginsWith("/treasure/"))
+      mask |= dbBit(RootDatabaseFlag::TreasureDatabase);
+    else if (lowerPath.beginsWith("/tech/"))
+      mask |= dbBit(RootDatabaseFlag::TechDatabase);
+    else if (lowerPath.beginsWith("/stats/"))
+      mask |= dbBit(RootDatabaseFlag::StatusEffectDatabase);
+    else if (lowerPath.beginsWith("/projectiles/"))
+      mask |= dbBit(RootDatabaseFlag::ProjectileDatabase);
+    else if (lowerPath.beginsWith("/vehicles/"))
+      mask |= dbBit(RootDatabaseFlag::VehicleDatabase);
+    else if (lowerPath.beginsWith("/plants/"))
+      mask |= dbBit(RootDatabaseFlag::PlantDatabase);
+    else if (lowerPath.beginsWith("/tenants/"))
+      mask |= dbBit(RootDatabaseFlag::TenantDatabase);
+    else if (lowerPath.beginsWith("/stagehands/"))
+      mask |= dbBit(RootDatabaseFlag::StagehandDatabase);
+  }
+
   return mask;
 }
 
@@ -178,7 +215,10 @@ RootDatabaseMask AssetDatabaseClassifier::expandTransitiveDependencies(RootDatab
     mask |= dbBit(RootDatabaseFlag::ItemDatabase);
 
   if (hasDbFlag(mask, RootDatabaseFlag::ItemDatabase))
-    mask |= dbBit(RootDatabaseFlag::SpeciesDatabase);
+    mask |= dbBit(RootDatabaseFlag::SpeciesDatabase) | dbBit(RootDatabaseFlag::ReloadListeners);
+
+  if (hasDbFlag(mask, RootDatabaseFlag::SpeciesDatabase))
+    mask |= dbBit(RootDatabaseFlag::ReloadListeners);
 
   if (hasDbFlag(mask, RootDatabaseFlag::PlayerFactory)
       || hasDbFlag(mask, RootDatabaseFlag::MonsterDatabase)

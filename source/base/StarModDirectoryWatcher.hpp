@@ -46,6 +46,7 @@ private:
   StringList m_rootDirectories;
   StringMap<FileIdentity> m_sourceSnapshots;
   StringMap<StringSet> m_rootListingSnapshots;
+  StringMap<StringMap<FileIdentity>> m_unpackedSourceTrees;
 
 #ifdef STAR_SYSTEM_WINDOWS
   List<void*> m_winHandles;

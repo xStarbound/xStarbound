@@ -1,8 +1,11 @@
 #include "StarConfiguration.hpp"
+#include "StarDirectoryAssetSource.hpp"
 #include "StarFile.hpp"
+#include "StarModDirectoryWatcher.hpp"
 #include "StarModProfileManager.hpp"
 #include "StarNetPacketSocket.hpp"
 #include "StarNetPackets.hpp"
+#include "StarPackedAssetSource.hpp"
 #include "StarPlayerStorage.hpp"
 #include "StarRoot.hpp"
 #include "StarServerModSync.hpp"
@@ -431,6 +434,116 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
   ASSERT_NO_THROW(root.setDisabledAssetSources({}));
   EXPECT_TRUE(root.assets()->assetSources().contains(gameplayModPath));
   EXPECT_TRUE(root.assets()->assetSources().contains(addonModPath));
+
+  // 6. Nested .item, .config, .config.patch, and .pak deletion & moving inside mod folders!
+  String stagingDir = tmp.sub("moved_aside");
+  File::makeDirectoryRecursive(stagingDir);
+
+  tmp.writeFile("assets/base/interface/windowconfig/base_panel.config", R"({"source": "base", "width": 100})");
+  String nestedItemFs = tmp.writeFile("mods/real_assets_mod/items/generic/other/xsb_test_orb.item",
+      R"({"itemName": "xsb_test_orb", "rarity": "Common", "shortdescription": "Test Orb", "description": "Hotload test"})");
+  String nestedConfigFs = tmp.writeFile("mods/real_assets_mod/interface/windowconfig/xsb_test_panel.config",
+      R"({"title": "Test Panel", "enabled": true})");
+  String nestedOverrideFs = tmp.writeFile("mods/real_assets_mod/interface/windowconfig/base_panel.config",
+      R"({"source": "mod", "width": 250})");
+  String nestedPatchFs = tmp.writeFile("mods/real_assets_mod/emotes.config.patch",
+      R"([{"op": "add", "path": "/modAdded", "value": true}])");
+  tmp.writeFile("mods/real_assets_mod/_metadata",
+      R"({"name": "real_assets_mod", "friendlyName": "Real Assets Mod", "priority": 2})");
+
+  String pakSrcDir = tmp.sub("pak_src");
+  tmp.writeFile("pak_src/_metadata", R"({"name": "real_pak_mod", "friendlyName": "Real Pak Mod", "priority": 3})");
+  tmp.writeFile("pak_src/items/generic/other/xsb_pak_gem.item",
+      R"({"itemName": "xsb_pak_gem", "rarity": "Rare", "shortdescription": "Pak Gem"})");
+  tmp.writeFile("pak_src/interface/windowconfig/xsb_pak_panel.config",
+      R"({"pakPanel": true})");
+  String pakPath = File::relativeTo(modsDir, "real_pak_mod.pak");
+  {
+    DirectoryAssetSource ds(pakSrcDir);
+    PackedAssetSource::build(ds, pakPath, {}, {});
+  }
+
+  root.reloadModsFromFilesystem();
+  ASSERT_TRUE(root.assets()->assetExists("/items/generic/other/xsb_test_orb.item"));
+  ASSERT_TRUE(root.assets()->assetExists("/interface/windowconfig/xsb_test_panel.config"));
+  ASSERT_EQ(root.assets()->json("/interface/windowconfig/base_panel.config").getString("source"), "mod");
+  ASSERT_TRUE(root.assets()->json("/emotes.config").getBool("modAdded"));
+  ASSERT_TRUE(root.assets()->assetExists("/items/generic/other/xsb_pak_gem.item"));
+  ASSERT_TRUE(root.assets()->assetExists("/interface/windowconfig/xsb_pak_panel.config"));
+
+  ModDirectoryWatcher watcher;
+  watcher.reset({assetsDir, modsDir}, root.assets()->assetSources());
+  EXPECT_FALSE(watcher.poll());
+
+  // 6a. Move a nested .item file OUT of the unpacked mod folder -> watcher detects it immediately,
+  //     reload cleanly removes the item and marks ItemDatabase + ReloadListeners dirty (keeping CodexDatabase warm).
+  String movedItemFs = File::relativeTo(stagingDir, "xsb_test_orb.item");
+  File::rename(nestedItemFs, movedItemFs);
+  EXPECT_TRUE(watcher.poll());
+
+  auto resItemRemoved = root.reloadModsFromFilesystem();
+  EXPECT_FALSE(root.assets()->assetExists("/items/generic/other/xsb_test_orb.item"));
+  EXPECT_TRUE(hasDbFlag(resItemRemoved.dirtyDatabaseMask, RootDatabaseFlag::ItemDatabase));
+  EXPECT_TRUE(hasDbFlag(resItemRemoved.dirtyDatabaseMask, RootDatabaseFlag::ReloadListeners));
+  EXPECT_EQ(root.codexDatabase().get(), codexBefore.get());
+
+  // 6b. Move the nested .item file BACK IN -> watcher detects it, reload restores it cleanly!
+  watcher.reset({assetsDir, modsDir}, root.assets()->assetSources());
+  EXPECT_FALSE(watcher.poll());
+  File::rename(movedItemFs, nestedItemFs);
+  EXPECT_TRUE(watcher.poll());
+
+  auto resItemRestored = root.reloadModsFromFilesystem();
+  EXPECT_TRUE(root.assets()->assetExists("/items/generic/other/xsb_test_orb.item"));
+  EXPECT_EQ(root.assets()->json("/items/generic/other/xsb_test_orb.item").getString("itemName"), "xsb_test_orb");
+  EXPECT_TRUE(hasDbFlag(resItemRestored.dirtyDatabaseMask, RootDatabaseFlag::ItemDatabase));
+
+  // 6c. Delete nested .config override, custom .config, and .config.patch inside the unpacked mod folder!
+  watcher.reset({assetsDir, modsDir}, root.assets()->assetSources());
+  EXPECT_FALSE(watcher.poll());
+  File::remove(nestedOverrideFs);
+  File::remove(nestedConfigFs);
+  File::remove(nestedPatchFs);
+  EXPECT_TRUE(watcher.poll());
+
+  // Mid-session read before reload must fall back cleanly to lower layer and mark filesystemDirty!
+  root.hotReload();
+  EXPECT_EQ(root.assets()->json("/interface/windowconfig/base_panel.config").getString("source"), "base");
+  EXPECT_FALSE(root.assets()->json("/emotes.config").contains("modAdded"));
+  EXPECT_TRUE(root.assets()->filesystemDirty());
+
+  auto emotePreDelete = root.emoteProcessor();
+  auto resConfigsDeleted = root.reloadModsFromFilesystem();
+  EXPECT_FALSE(root.assets()->filesystemDirty());
+  EXPECT_FALSE(root.assets()->assetExists("/interface/windowconfig/xsb_test_panel.config"));
+  EXPECT_EQ(root.assets()->json("/interface/windowconfig/base_panel.config").getString("source"), "base");
+  EXPECT_TRUE(hasDbFlag(resConfigsDeleted.dirtyDatabaseMask, RootDatabaseFlag::EmoteProcessor));
+  EXPECT_TRUE(hasDbFlag(resConfigsDeleted.dirtyDatabaseMask, RootDatabaseFlag::ReloadListeners));
+  EXPECT_NE(root.emoteProcessor().get(), emotePreDelete.get());
+
+  // 6d. Move the entire .pak mod (with real .item + .config assets) OUT of modsDir, then BACK IN!
+  watcher.reset({assetsDir, modsDir}, root.assets()->assetSources());
+  EXPECT_FALSE(watcher.poll());
+  String movedPakFs = File::relativeTo(stagingDir, "real_pak_mod.pak");
+  File::rename(pakPath, movedPakFs);
+  EXPECT_TRUE(watcher.poll());
+
+  auto resPakRemoved = root.reloadModsFromFilesystem();
+  EXPECT_FALSE(root.assets()->assetExists("/items/generic/other/xsb_pak_gem.item"));
+  EXPECT_FALSE(root.assets()->assetExists("/interface/windowconfig/xsb_pak_panel.config"));
+  EXPECT_TRUE(hasDbFlag(resPakRemoved.dirtyDatabaseMask, RootDatabaseFlag::ItemDatabase));
+  EXPECT_TRUE(hasDbFlag(resPakRemoved.dirtyDatabaseMask, RootDatabaseFlag::ReloadListeners));
+
+  watcher.reset({assetsDir, modsDir}, root.assets()->assetSources());
+  EXPECT_FALSE(watcher.poll());
+  File::rename(movedPakFs, pakPath);
+  EXPECT_TRUE(watcher.poll());
+
+  auto resPakRestored = root.reloadModsFromFilesystem();
+  EXPECT_TRUE(root.assets()->assetExists("/items/generic/other/xsb_pak_gem.item"));
+  EXPECT_TRUE(root.assets()->assetExists("/interface/windowconfig/xsb_pak_panel.config"));
+  EXPECT_EQ(root.assets()->json("/items/generic/other/xsb_pak_gem.item").getString("itemName"), "xsb_pak_gem");
+  EXPECT_TRUE(hasDbFlag(resPakRestored.dirtyDatabaseMask, RootDatabaseFlag::ItemDatabase));
 }
 
 TEST(ModProfileManagerTest, BootModListOverridesSteamSubscriptions) {

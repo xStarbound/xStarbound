@@ -22,7 +22,8 @@ namespace Star {
 namespace {
 
 constexpr double SnapshotPollIntervalSeconds = 2.0;
-constexpr size_t MaxSubdirWatches = 128;
+constexpr size_t MaxSubdirWatches = 1024;
+constexpr size_t MaxUnpackedTreeFiles = 20000;
 
 StringSet listModRootEntries(String const& dir) {
   StringSet entries;
@@ -39,6 +40,60 @@ StringSet listModRootEntries(String const& dir) {
   }
   return entries;
 }
+
+void collectUnpackedTree(
+    String const& fsDir, String const& relPrefix, StringMap<FileIdentity>& out, size_t& budget) {
+  if (budget == 0)
+    return;
+  List<pair<String, bool>> entries;
+  try {
+    entries = File::dirList(fsDir, true);
+  } catch (IOException const&) {
+    return;
+  }
+
+  for (auto const& e : entries) {
+    if (budget == 0)
+      break;
+    if (e.first.beginsWith("."))
+      continue;
+    String childFs = File::relativeTo(fsDir, e.first);
+    String childRel = relPrefix.empty() ? e.first : (relPrefix + "/" + e.first);
+    FileIdentity id = File::fileIdentity(childFs);
+    if (!id.exists || id.deletePending)
+      continue;
+    out[childRel] = id;
+    --budget;
+    if (e.second)
+      collectUnpackedTree(childFs, childRel, out, budget);
+  }
+}
+
+#ifdef STAR_SYSTEM_LINUX
+void addInotifyWatchesRecursive(
+    int inotifyFd, String const& dir, uint32_t mask, List<int>& outWds, size_t& watchedCount, size_t maxWatches) {
+  if (watchedCount >= maxWatches)
+    return;
+  int wd = ::inotify_add_watch(inotifyFd, dir.utf8Ptr(), mask);
+  if (wd >= 0) {
+    outWds.append(wd);
+    ++watchedCount;
+  }
+  List<pair<String, bool>> entries;
+  try {
+    entries = File::dirList(dir, true);
+  } catch (IOException const&) {
+    return;
+  }
+  for (auto const& e : entries) {
+    if (!e.second || e.first.beginsWith("."))
+      continue;
+    if (watchedCount >= maxWatches)
+      break;
+    addInotifyWatchesRecursive(inotifyFd, File::relativeTo(dir, e.first), mask, outWds, watchedCount, maxWatches);
+  }
+}
+#endif
 
 } // namespace
 
@@ -78,6 +133,7 @@ void ModDirectoryWatcher::clear() {
   m_rootDirectories.clear();
   m_sourceSnapshots.clear();
   m_rootListingSnapshots.clear();
+  m_unpackedSourceTrees.clear();
   m_dirty = false;
   m_lastSnapshotPollTime = 0.0;
 }
@@ -96,12 +152,19 @@ void ModDirectoryWatcher::reset(StringList const& rootDirectories, StringList co
     m_rootListingSnapshots[dir] = listModRootEntries(dir);
   }
 
+  size_t treeBudget = MaxUnpackedTreeFiles;
   for (auto const& src : activeAssetSources) {
     if (src.empty() || m_sourceSnapshots.contains(src))
       continue;
     FileIdentity id = File::fileIdentity(src);
-    if (id.exists)
+    if (id.exists) {
       m_sourceSnapshots[src] = id;
+      if (id.isDirectory && treeBudget > 0) {
+        StringMap<FileIdentity> tree;
+        collectUnpackedTree(src, "", tree, treeBudget);
+        m_unpackedSourceTrees[src] = std::move(tree);
+      }
+    }
   }
 
 #ifdef STAR_SYSTEM_WINDOWS
@@ -117,29 +180,35 @@ void ModDirectoryWatcher::reset(StringList const& rootDirectories, StringList co
   if (m_inotifyFd >= 0) {
     uint32_t constexpr Mask =
         IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_MODIFY | IN_DELETE_SELF | IN_MOVE_SELF;
-    size_t watchedSubdirs = 0;
+    size_t watchedDirs = 0;
     for (auto const& dir : m_rootDirectories) {
       int wd = ::inotify_add_watch(m_inotifyFd, dir.utf8Ptr(), Mask);
-      if (wd >= 0)
+      if (wd >= 0) {
         m_watchDescriptors.append(wd);
-
-      // Also watch immediate unpacked mod directories (capped to stay well under inotify limits).
-      if (watchedSubdirs < MaxSubdirWatches) {
-        try {
-          for (auto const& entry : File::dirList(dir, true)) {
-            if (!entry.second || entry.first.beginsWith(".") || entry.first.beginsWith("_"))
-              continue;
-            if (watchedSubdirs >= MaxSubdirWatches)
-              break;
-            String subDir = File::relativeTo(dir, entry.first);
-            int subWd = ::inotify_add_watch(m_inotifyFd, subDir.utf8Ptr(), Mask);
-            if (subWd >= 0) {
-              m_watchDescriptors.append(subWd);
-              ++watchedSubdirs;
-            }
-          }
-        } catch (IOException const&) {
+        ++watchedDirs;
+      }
+    }
+    // Recursively watch active unpacked mod directories (nested .config/.item/etc.) up to MaxSubdirWatches.
+    for (auto const& pair : m_unpackedSourceTrees) {
+      if (watchedDirs >= MaxSubdirWatches)
+        break;
+      addInotifyWatchesRecursive(m_inotifyFd, pair.first, Mask, m_watchDescriptors, watchedDirs, MaxSubdirWatches);
+    }
+    // Also watch unpacked mod folders under mod roots (including disabled ones) within remaining budget.
+    for (auto const& dir : m_rootDirectories) {
+      if (watchedDirs >= MaxSubdirWatches)
+        break;
+      try {
+        for (auto const& entry : File::dirList(dir, true)) {
+          if (!entry.second || entry.first.beginsWith(".") || entry.first.beginsWith("_"))
+            continue;
+          if (watchedDirs >= MaxSubdirWatches)
+            break;
+          String subDir = File::relativeTo(dir, entry.first);
+          if (!m_unpackedSourceTrees.contains(subDir))
+            addInotifyWatchesRecursive(m_inotifyFd, subDir, Mask, m_watchDescriptors, watchedDirs, MaxSubdirWatches);
         }
+      } catch (IOException const&) {
       }
     }
   }
@@ -223,6 +292,18 @@ bool ModDirectoryWatcher::pollSourceSnapshots() {
     if (!File::isDirectory(pair.first))
       return true;
     if (listModRootEntries(pair.first) != pair.second)
+      return true;
+  }
+
+  // Check unpacked active mod directory trees (catches nested .config/.item/etc. deletions,
+  // moves, and edits across macOS/FreeBSD kqueue and large trees without extra fds).
+  size_t treeBudget = MaxUnpackedTreeFiles;
+  for (auto const& pair : m_unpackedSourceTrees) {
+    if (!File::isDirectory(pair.first))
+      return true;
+    StringMap<FileIdentity> currentTree;
+    collectUnpackedTree(pair.first, "", currentTree, treeBudget);
+    if (currentTree != pair.second)
       return true;
   }
 
