@@ -299,3 +299,91 @@ TEST(AssetDatabaseClassifierTest, SelectiveDatabaseInvalidation) {
   EXPECT_TRUE(hasDbFlag(matMask, RootDatabaseFlag::EntityFactory));
   EXPECT_FALSE(hasDbFlag(matMask, RootDatabaseFlag::TechDatabase));
 }
+
+TEST(GranularModHotloadTest, SmuggledPreprocessorBindingsDoNotUseAfterFree) {
+  TempDirGuard tmp;
+
+  String baseDir = tmp.sub("base");
+  tmp.writeFile("base/_metadata", R"({"name": "base", "priority": -9999})");
+  tmp.writeFile("base/target.json", R"({"val": 1})");
+  tmp.writeFile("base/target.json.patch.lua", R"(
+function patch(data, path)
+  local emptyS = sb.__xsb_test_smuggled_empty
+  if emptyS then
+    emptyS.add("/should_not_exist_empty.json", '{"bad":true}')
+    data.emptyPatchResult = emptyS.patch("/target.json", "/nonexistent.patch")
+    local loaded = emptyS.loadedSources()
+    data.emptyLoadedCount = #loaded
+    data.baseMetaName = emptyS.sourceMetadata(loaded[1]).name
+  end
+  local activeS = sb.__xsb_test_smuggled_active
+  if activeS and sb.__xsb_test_invoke_active then
+    activeS.add("/should_not_exist_unloaded.json", '{"bad":true}')
+    data.unloadedMeta = activeS.sourceMetadata(sb.__xsb_test_active_source_path)
+  end
+  data.smuggleChecked = true
+  return data
+end
+)");
+
+  // Mod 1: onLoad does NOT add any assets (so its MemoryAssetSource expires immediately after onLoad),
+  // but smuggles assets.add / patch / loadedSources / sourceMetadata into the shared `sb` table.
+  String modEmptyDir = tmp.sub("mod_empty_onload");
+  tmp.writeFile("mod_empty_onload/_metadata",
+      R"({"name": "mod_empty_onload", "scripts": {"onLoad": ["/smuggle_empty.lua"]}})");
+  tmp.writeFile("mod_empty_onload/smuggle_empty.lua", R"(
+sb.__xsb_test_smuggled_empty = {
+  add = assets.add,
+  patch = assets.patch,
+  loadedSources = assets.loadedSources,
+  sourceMetadata = assets.sourceMetadata
+}
+)");
+
+  // Mod 2: onLoad adds a real memory asset and smuggles its bindings too.
+  String modActiveDir = tmp.sub("mod_active_onload");
+  tmp.writeFile("mod_active_onload/_metadata",
+      R"({"name": "mod_active_onload", "scripts": {"onLoad": ["/smuggle_active.lua"]}})");
+  tmp.writeFile("mod_active_onload/smuggle_active.lua", R"(
+assets.add("/generated_by_onload.json", '{"ok":true}')
+local loaded = assets.loadedSources()
+sb.__xsb_test_active_source_path = loaded[#loaded]
+sb.__xsb_test_smuggled_active = {
+  add = assets.add,
+  patch = assets.patch,
+  loadedSources = assets.loadedSources,
+  sourceMetadata = assets.sourceMetadata
+}
+)");
+
+  // Mod 3: flips the flag so target.json.patch.lua exercises modActive's smuggled callbacks after unload.
+  String modTriggerDir = tmp.sub("mod_trigger");
+  tmp.writeFile("mod_trigger/_metadata",
+      R"({"name": "mod_trigger", "scripts": {"onLoad": ["/trigger.lua"]}})");
+  tmp.writeFile("mod_trigger/trigger.lua", R"(
+sb.__xsb_test_invoke_active = true
+)");
+
+  Assets assets(makeTestAssetSettings(), {baseDir, modEmptyDir, modActiveDir});
+
+  EXPECT_TRUE(assets.assetExists("/generated_by_onload.json"));
+  EXPECT_TRUE(assets.json("/generated_by_onload.json").getBool("ok"));
+
+  // Invoke target.json.patch.lua AFTER Assets::Assets() has returned (all onLoad stack frames are gone).
+  Json patched = assets.json("/target.json");
+  EXPECT_TRUE(patched.getBool("smuggleChecked"));
+  EXPECT_FALSE(patched.getBool("emptyPatchResult"));
+  EXPECT_GE(patched.getInt("emptyLoadedCount"), 2);
+  EXPECT_EQ(patched.getString("baseMetaName"), "base");
+  EXPECT_FALSE(assets.assetExists("/should_not_exist_empty.json"));
+
+  // Now unload mod_active_onload (destroying its MemoryAssetSource) and add mod_trigger so patch.lua invokes
+  // mod_active_onload's smuggled add() and sourceMetadata() after unload!
+  assets.applySourceDelta({baseDir, modEmptyDir, modTriggerDir});
+  EXPECT_FALSE(assets.assetExists("/generated_by_onload.json"));
+
+  Json patchedAfterUnload = assets.json("/target.json");
+  EXPECT_TRUE(patchedAfterUnload.getBool("smuggleChecked"));
+  EXPECT_TRUE(patchedAfterUnload.get("unloadedMeta", Json()).isNull());
+  EXPECT_FALSE(assets.assetExists("/should_not_exist_unloaded.json"));
+}
