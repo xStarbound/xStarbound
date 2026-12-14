@@ -1,6 +1,7 @@
 #ifndef STAR_ROOT_HPP
 #define STAR_ROOT_HPP
 
+#include "StarAssetDatabaseClassifier.hpp"
 #include "StarAssets.hpp"
 #include "StarConfiguration.hpp"
 #include "StarJson.hpp"
@@ -112,6 +113,14 @@ public:
 
   ~Root();
 
+  struct GranularReloadResult {
+    AssetDelta assetDelta;
+    RootDatabaseMask dirtyDatabaseMask = 0;
+    size_t resetDatabaseCount = 0;
+    bool triggeredReloadListeners = false;
+    double totalElapsedMs = 0.0;
+  };
+
   // Clears existing Root members, allowing them to be loaded fresh from disk.
   void reload();
 
@@ -119,6 +128,27 @@ public:
   // specified in the settings.  Mods in the base mod source will override mods
   // in the given mod sources
   void reloadWithMods(StringList modDirectories);
+
+  // Dynamically adds/removes asset sources and invalidates ONLY the affected
+  // cache entries and Root databases without reloading untouched mods/databases.
+  GranularReloadResult reloadModsGranular(
+      StringList modDirectories, StringSet disabledAssetSources = {}, bool checkFilesystem = false);
+
+  // Granularly applies a set of disabled mod source paths while keeping current mod directories.
+  GranularReloadResult setDisabledAssetSources(StringSet disabledAssetSources);
+
+  // Granularly reloads a single modified asset source in place (useful during mod development).
+  GranularReloadResult reloadSingleAssetSource(String const& sourcePath);
+
+  // Re-scans mod directories and validates open .pak/directory sources against disk.
+  GranularReloadResult reloadModsFromFilesystem();
+
+  StringSet disabledAssetSources();
+  StringList configuredAssetDirectories() const;
+  StringList modDirectories();
+
+  // Reads only _metadata / .metadata (or pak index metadata) without recursively walking directory contents.
+  static JsonObject readAssetSourceMetadata(String const& sourcePath);
 
   // Ensures all Root members are loaded without waiting for them to be auto
   // loaded.
@@ -194,7 +224,8 @@ public:
   void hotReload();
 
 private:
-  static StringList scanForAssetSources(StringList const& directories);
+  static StringList scanForAssetSources(StringList const& directories, StringSet const& disabledSources = {});
+  void resetDirtyDatabases(RootDatabaseMask dirtyMask, size_t& resetCount);
   template <typename T, typename... Params>
   static shared_ptr<T> loadMember(shared_ptr<T>& ptr, Mutex& mutex, char const* name, Params&&... params);
   template <typename T>
@@ -209,6 +240,7 @@ private:
 
   Mutex m_modsMutex;
   StringList m_modDirectories;
+  StringSet m_disabledAssetSources;
 
   ListenerGroup m_reloadListeners;
 

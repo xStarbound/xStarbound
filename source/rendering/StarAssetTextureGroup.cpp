@@ -60,6 +60,11 @@ void AssetTextureGroup::cleanup(int64_t textureTimeout) {
 }
 
 TexturePtr AssetTextureGroup::loadTexture(AssetPath const& imagePath, bool tryTexture) {
+  if (m_reloadTracker->pullTriggered()) {
+    m_textureMap.clear();
+    m_textureDeduplicationMap.clear();
+  }
+
   if (auto p = m_textureMap.ptr(imagePath)) {
     p->second = Time::monotonicMilliseconds();
     return p->first;

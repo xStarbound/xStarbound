@@ -15,9 +15,43 @@ namespace Star {
 PlayerStorage::PlayerStorage(String const& storageDir) {
   m_storageDirectory = storageDir;
   m_backupDirectory = File::relativeTo(m_storageDirectory, File::convertDirSeparators("backup"));
+  loadFromDisk();
+}
+
+String PlayerStorage::storageDirectory() const {
+  RecursiveMutexLocker locker(m_mutex);
+  return m_storageDirectory;
+}
+
+void PlayerStorage::switchStorageDirectory(String const& newStorageDir) {
+  RecursiveMutexLocker locker(m_mutex);
+  if (newStorageDir == m_storageDirectory)
+    return;
+
+  writeMetadata();
+  m_savedPlayersCache.clear();
+  m_playerFileNames.clear();
+  m_metadata.clear();
+
+  m_storageDirectory = newStorageDir;
+  m_backupDirectory = File::relativeTo(m_storageDirectory, File::convertDirSeparators("backup"));
+  Logger::info("PlayerStorage: Switching player save directory to '{}'", m_storageDirectory);
+  loadFromDisk();
+}
+
+void PlayerStorage::reload() {
+  RecursiveMutexLocker locker(m_mutex);
+  writeMetadata();
+  m_savedPlayersCache.clear();
+  m_playerFileNames.clear();
+  m_metadata.clear();
+  loadFromDisk();
+}
+
+void PlayerStorage::loadFromDisk() {
   if (!File::isDirectory(m_storageDirectory)) {
-    Logger::info("Creating player storage directory");
-    File::makeDirectory(m_storageDirectory);
+    Logger::info("Creating player storage directory '{}'", m_storageDirectory);
+    File::makeDirectoryRecursive(m_storageDirectory);
     return;
   }
 
@@ -29,8 +63,7 @@ PlayerStorage::PlayerStorage(String const& storageDir) {
         File::remove(File::relativeTo(m_storageDirectory, file.first));
     }
   } else {
-    auto versioningDatabase = Root::singleton().versioningDatabase();
-    auto entityFactory = Root::singleton().entityFactory();
+    EntityFactoryConstPtr entityFactory;
 
     for (auto file : File::dirList(m_storageDirectory)) {
       if (file.second)
@@ -39,6 +72,8 @@ PlayerStorage::PlayerStorage(String const& storageDir) {
       String filename = File::relativeTo(m_storageDirectory, file.first);
       if (filename.endsWith(".player")) {
         try {
+          if (!entityFactory)
+            entityFactory = Root::singleton().entityFactory();
           auto json = VersionedJson::readFile(filename);
           Uuid uuid(json.content.getString("uuid"));
           auto& playerCacheData = m_savedPlayersCache[uuid];

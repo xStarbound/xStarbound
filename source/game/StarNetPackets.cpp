@@ -5,6 +5,9 @@ namespace Star {
 
 VersionNumber const StarProtocolVersion = 747;
 VersionNumber const xSbProtocolVersion = 748;
+// Dedicated high sentinel ("xSM\x01") so pre-connect mod-list queries never collide
+// with sequential StarProtocolVersion / xSbProtocolVersion bumps (747, 748, 749, ...).
+VersionNumber const xSbModListQueryProtocolVersion = 0x78534D01u;
 
 EnumMap<PacketType> const PacketTypeNames{
     {PacketType::ProtocolRequest, "ProtocolRequest"},
@@ -75,7 +78,8 @@ EnumMap<PacketType> const PacketTypeNames{
     {PacketType::SystemObjectDestroy, "SystemObjectDestroy"},
     {PacketType::SystemShipCreate, "SystemShipCreate"},
     {PacketType::SystemShipDestroy, "SystemShipDestroy"},
-    {PacketType::SystemObjectSpawn, "SystemObjectSpawn"}};
+    {PacketType::SystemObjectSpawn, "SystemObjectSpawn"},
+    {PacketType::ServerModList, "ServerModList"}};
 
 Packet::~Packet() {}
 
@@ -160,6 +164,7 @@ PacketPtr createPacket(PacketType type) {
     case PacketType::SystemShipCreate: return make_shared<SystemShipCreatePacket>();
     case PacketType::SystemShipDestroy: return make_shared<SystemShipDestroyPacket>();
     case PacketType::SystemObjectSpawn: return make_shared<SystemObjectSpawnPacket>();
+    case PacketType::ServerModList: return make_shared<ServerModListPacket>();
     default:
       throw StarPacketException(strf("Unrecognized packet type {}", (unsigned int)type));
   }
@@ -188,6 +193,19 @@ void ProtocolResponsePacket::read(DataStream& ds) {
 
 void ProtocolResponsePacket::write(DataStream& ds) const {
   ds.write(allowed);
+}
+
+ServerModListPacket::ServerModListPacket() {}
+
+ServerModListPacket::ServerModListPacket(ServerModList modList)
+    : modList(std::move(modList)) {}
+
+void ServerModListPacket::read(DataStream& ds) {
+  modList.read(ds);
+}
+
+void ServerModListPacket::write(DataStream& ds) const {
+  modList.write(ds);
 }
 
 ConnectSuccessPacket::ConnectSuccessPacket() {}

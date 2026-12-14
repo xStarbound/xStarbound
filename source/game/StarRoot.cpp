@@ -355,9 +355,22 @@ void Root::hotReload() {
 }
 
 void Root::reloadWithMods(StringList modDirectories) {
-  MutexLocker locker(m_modsMutex);
-  m_modDirectories = std::move(modDirectories);
-  reload();
+  StringSet disabled;
+  {
+    MutexLocker locker(m_modsMutex);
+    disabled = m_disabledAssetSources;
+  }
+  bool assetsLoaded = false;
+  {
+    MutexLocker locker(m_assetsMutex);
+    assetsLoaded = (bool)m_assets;
+  }
+  if (assetsLoaded) {
+    reloadModsGranular(std::move(modDirectories), std::move(disabled));
+  } else {
+    MutexLocker locker(m_modsMutex);
+    m_modDirectories = std::move(modDirectories);
+  }
 }
 
 void Root::fullyLoad() {
@@ -439,11 +452,25 @@ String Root::toStoragePath(String const& path) const {
 }
 
 AssetsConstPtr Root::assets() {
-  return loadMemberFunction<Assets>(m_assets, m_assetsMutex, "Assets", [this]() {
-    StringList assetDirectories = m_settings.assetDirectories;
-    assetDirectories.appendAll(m_modDirectories);
+  // Read optional runtime config override before locking m_assetsMutex (preserving canonical lock order).
+  Maybe<bool> releaseHandlesOverride;
+  if (auto cfg = configuration())
+    releaseHandlesOverride = cfg->get("releaseAssetFileHandles").optBool();
 
-    auto assets = make_shared<Assets>(m_settings.assetsSettings, scanForAssetSources(assetDirectories));
+  return loadMemberFunction<Assets>(m_assets, m_assetsMutex, "Assets", [this, releaseHandlesOverride]() {
+    StringList assetDirectories = m_settings.assetDirectories;
+    StringSet disabledSources;
+    {
+      MutexLocker locker(m_modsMutex);
+      assetDirectories.appendAll(m_modDirectories);
+      disabledSources = m_disabledAssetSources;
+    }
+
+    Assets::Settings effectiveSettings = m_settings.assetsSettings;
+    if (releaseHandlesOverride)
+      effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+
+    auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, disabledSources));
     Logger::info("Assets digest is {}", hexEncode(assets->digest()));
     return assets;
   });
@@ -640,7 +667,7 @@ CollectionDatabaseConstPtr Root::collectionDatabase() {
   return loadMember(m_collectionDatabase, m_collectionDatabaseMutex, "CollectionDatabase");
 }
 
-StringList Root::scanForAssetSources(StringList const& directories) {
+StringList Root::scanForAssetSources(StringList const& directories, StringSet const& disabledSources) {
   struct AssetSource {
     String path;
     Maybe<String> name;
@@ -665,22 +692,48 @@ StringList Root::scanForAssetSources(StringList const& directories) {
 
     Logger::info("Root: Scanning for asset sources in directory '{}'", directory);
 
-    for (auto entry : File::dirList(directory, true).sorted()) {
-      AssetSourcePtr source;
+    List<pair<String, bool>> entries;
+    try {
+      entries = File::dirList(directory, true).sorted();
+    } catch (IOException const& e) {
+      Logger::warn("Root: Failed to list asset directory '{}': {}", directory, e.what());
+      continue;
+    }
+
+    for (auto entry : entries) {
       auto fileName = File::relativeTo(directory, entry.first);
-      if (entry.first.beginsWith(".") || entry.first.beginsWith("_"))
+      if (entry.first.beginsWith(".") || entry.first.beginsWith("_")) {
         Logger::info("Root: Skipping hidden '{}' in asset directory", entry.first);
-      else if (entry.second)
-        source = make_shared<DirectoryAssetSource>(fileName);
-      else if (entry.first.endsWith(".pak"))
-        source = make_shared<PackedAssetSource>(fileName);
-      else
-        Logger::warn("Root: Unrecognised file in asset directory '{}', skipping", entry.first);
-
-      if (!source)
         continue;
+      }
+      if (!entry.second && !entry.first.endsWith(".pak")) {
+        Logger::warn("Root: Unrecognised file in asset directory '{}', skipping", entry.first);
+        continue;
+      }
 
-      auto metadata = source->metadata();
+      FileIdentity srcId = File::fileIdentity(fileName);
+      if (!srcId.exists || srcId.deletePending) {
+        Logger::warn("Root: Skipping missing or delete-pending asset source '{}'", fileName);
+        continue;
+      }
+
+      JsonObject metadata;
+      try {
+        metadata = readAssetSourceMetadata(fileName);
+      } catch (StarException const& e) {
+        Logger::warn("Root: Failed to read metadata for asset source '{}': {}", fileName, outputException(e, false));
+        continue;
+      }
+
+      // Skip user-disabled mod sources, while always preserving mandatory core sources ("base", "xSBassets").
+      Maybe<String> quickName;
+      if (auto nameJson = metadata.ptr("name"))
+        quickName = nameJson->isType(Json::Type::String) ? nameJson->toString() : nameJson->repr();
+      bool isCoreSource = quickName && (*quickName == "base" || *quickName == "xSBassets");
+      if (!isCoreSource && disabledSources.contains(fileName)) {
+        Logger::info("Root: Skipping disabled asset source '{}'", fileName);
+        continue;
+      }
 
       auto assetSource = make_shared<AssetSource>();
       // FezzedOne: Get rid of crashes from invalid or bad metadata.
@@ -788,6 +841,40 @@ StringList Root::scanForAssetSources(StringList const& directories) {
               needsSubstitutionCheck = false;
             }
           }
+        }
+      }
+    }
+  }
+
+  // When user-disabled mods are present (e.g. toggling non-local mods off or switching
+  // profiles/server modlists), gracefully cascade-skip any remaining enabled mod whose
+  // required dependency is disabled or missing instead of aborting the reload.
+  if (!disabledSources.empty()) {
+    bool prunedAny = true;
+    while (prunedAny) {
+      prunedAny = false;
+      for (auto it = assetSources.begin(); it != assetSources.end();) {
+        auto const& src = *it;
+        Maybe<String> missingReq;
+        for (auto const& req : src->requires_) {
+          if (!namedSources.contains(req)) {
+            missingReq = req;
+            break;
+          }
+        }
+        if (missingReq) {
+          Logger::warn("Root: Auto-skipping asset source '{}' because required dependency '{}' is disabled or missing",
+              src->name ? *src->name : src->path, *missingReq);
+          if (src->name && namedSources.value(*src->name) == src)
+            namedSources.remove(*src->name);
+          for (auto const& sub : src->substitutes) {
+            if (namedSources.value(sub) == src)
+              namedSources.remove(sub);
+          }
+          it = assetSources.erase(it);
+          prunedAny = true;
+        } else {
+          ++it;
         }
       }
     }

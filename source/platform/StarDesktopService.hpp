@@ -9,7 +9,7 @@ STAR_CLASS(DesktopService);
 
 class DesktopService {
 public:
-  ~DesktopService() = default;
+  virtual ~DesktopService() = default;
 
   virtual void openUrl(String const& url) = 0;
 };

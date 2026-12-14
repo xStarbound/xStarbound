@@ -17,6 +17,16 @@ public:
   PlayerStorage(String const& storageDir);
   ~PlayerStorage();
 
+  // Returns the active player storage directory path.
+  String storageDirectory() const;
+
+  // Flushes current metadata and switches to a different player storage directory
+  // (used when swapping save profiles across modpacks or multiplayer servers).
+  void switchStorageDirectory(String const& newStorageDir);
+
+  // Re-validates cached player entries from disk against the current asset/species databases.
+  void reload();
+
   size_t playerCount(FilterCallback filter = {}, String const& searchStr = "");
   List<Uuid> playerUuids(FilterCallback filter = {}, String const& searchStr = "");
   // Returns nothing if index is out of bounds.
@@ -48,6 +58,7 @@ public:
   Json getMetadata(String const& key);
 
 private:
+  void loadFromDisk();
   String const& uuidFileName(Uuid const& uuid) const;
   void writeMetadata();
 
