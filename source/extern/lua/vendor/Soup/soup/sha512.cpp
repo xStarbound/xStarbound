@@ -130,6 +130,12 @@ NAMESPACE_SOUP
 
 		appendByte(0x80);
 
+    // @Sainan: Upstream Pluto v0.13.x bugfix for SHA buffers. Needed because Workshop sync in xStarbound v5.1 ran into this bug.
+		while (buffer_counter > 112)
+		{
+			appendByte(0);
+		}
+
 		while (buffer_counter != 120)
 		{
 			appendByte(0);
