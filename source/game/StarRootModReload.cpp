@@ -1,9 +1,9 @@
-#include "StarRoot.hpp"
 #include "StarFile.hpp"
 #include "StarImageMetadataDatabase.hpp"
 #include "StarLogging.hpp"
 #include "StarLua.hpp"
 #include "StarPackedAssetSource.hpp"
+#include "StarRoot.hpp"
 #include "StarTime.hpp"
 
 namespace Star {
@@ -136,16 +136,18 @@ void Root::resetDirtyDatabases(RootDatabaseMask dirtyMask, size_t& resetCount) {
 }
 
 Root::GranularReloadResult Root::reloadModsGranular(
-    StringList modDirectories, StringSet disabledAssetSources, bool checkFilesystem) {
+    StringList modDirectories, StringSet disabledAssetSources, bool checkFilesystem, bool disableAll) {
   auto startSeconds = Time::monotonicTime();
   GranularReloadResult result;
 
   StringList scanDirectories = m_settings.assetDirectories;
   {
     MutexLocker locker(m_modsMutex);
-    m_modDirectories = std::move(modDirectories);
-    m_disabledAssetSources = std::move(disabledAssetSources);
-    scanDirectories.appendAll(m_modDirectories);
+    if (!disableAll) {
+      m_modDirectories = std::move(modDirectories);
+      m_disabledAssetSources = std::move(disabledAssetSources);
+      scanDirectories.appendAll(m_modDirectories);
+    }
   }
 
   AssetsPtr currentAssets;
@@ -160,7 +162,7 @@ Root::GranularReloadResult Root::reloadModsGranular(
   }
 
   StringSet disabledCopy = this->disabledAssetSources();
-  StringList resolvedSources = scanForAssetSources(scanDirectories, disabledCopy);
+  StringList resolvedSources = scanForAssetSources(scanDirectories, disabledCopy, disableAll);
 
   result.assetDelta = currentAssets->applySourceDelta(resolvedSources, checkFilesystem);
   if (result.assetDelta.empty()) {
@@ -192,6 +194,10 @@ Root::GranularReloadResult Root::reloadModsGranular(
 
 Root::GranularReloadResult Root::setDisabledAssetSources(StringSet disabledAssetSources) {
   return reloadModsGranular(modDirectories(), std::move(disabledAssetSources), true);
+}
+
+Root::GranularReloadResult Root::reloadOnlyBase() {
+  return reloadModsGranular(modDirectories(), StringSet{}, true, true);
 }
 
 Root::GranularReloadResult Root::reloadModsFromFilesystem() {

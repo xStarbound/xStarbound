@@ -56,20 +56,29 @@ TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer,
 
 void TitleScreen::initBackdropAndMusic() {
   auto assets = Root::singleton().assets();
+  // FezzedOne: Needs to be wrapped with an exception handler to avoid unintuitive game closures if issues come up while reloading mods.
+  try {
+    m_celestialDatabase = make_shared<CelestialMasterDatabase>();
+    auto randomWorld = m_celestialDatabase->findRandomWorld(10, 50, [this](CelestialCoordinate const& coordinate) {
+                                            return is<TerrestrialWorldParameters>(m_celestialDatabase->parameters(coordinate)->visitableParameters());
+                                          })
+                           .take();
 
-  m_celestialDatabase = make_shared<CelestialMasterDatabase>();
-  auto randomWorld = m_celestialDatabase->findRandomWorld(10, 50, [this](CelestialCoordinate const& coordinate) {
-                                          return is<TerrestrialWorldParameters>(m_celestialDatabase->parameters(coordinate)->visitableParameters());
-                                        })
-                         .take();
+    if (auto name = m_celestialDatabase->name(randomWorld))
+      Logger::info("Title world is {} @ CelestialWorld:{}", Text::stripEscapeCodes(*name), randomWorld);
 
-  if (auto name = m_celestialDatabase->name(randomWorld))
-    Logger::info("Title world is {} @ CelestialWorld:{}", Text::stripEscapeCodes(*name), randomWorld);
+    SkyParameters skyParameters(randomWorld, m_celestialDatabase);
+    m_skyBackdrop = make_shared<Sky>(skyParameters, true);
+  } catch (std::exception const& e) {
+    Logger::error("Exception caught initialising title screen backdrop, skipping: {}", outputException(e, true));
+  }
 
-  SkyParameters skyParameters(randomWorld, m_celestialDatabase);
-  m_skyBackdrop = make_shared<Sky>(skyParameters, true);
-
-  m_musicTrack = make_shared<AmbientNoisesDescription>(assets->json("/interface/windowconfig/title.config:music").toObject(), "/");
+  try {
+    m_musicTrack = make_shared<AmbientNoisesDescription>(assets->json("/interface/windowconfig/title.config:music").toObject(), "/");
+  } catch (std::exception const& e) {
+    m_musicTrack = {};
+    Logger::error("Exception caught initialising title screen music, skipping: {}", outputException(e, true));
+  }
 }
 
 void TitleScreen::reloadFromAssets() {

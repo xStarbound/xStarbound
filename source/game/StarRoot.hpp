@@ -132,10 +132,13 @@ public:
   // Dynamically adds/removes asset sources and invalidates ONLY the affected
   // cache entries and Root databases without reloading untouched mods/databases.
   GranularReloadResult reloadModsGranular(
-      StringList modDirectories, StringSet disabledAssetSources = {}, bool checkFilesystem = false);
+      StringList modDirectories, StringSet disabledAssetSources = {}, bool checkFilesystem = false, bool disableAll = false);
 
   // Granularly applies a set of disabled mod source paths while keeping current mod directories.
   GranularReloadResult setDisabledAssetSources(StringSet disabledAssetSources);
+
+  // FezzedOne: Reloads to only `base` and `xSBassets`, disabling all other asset sources. Used for graceful mod load error handling.
+  GranularReloadResult reloadOnlyBase();
 
   // Granularly reloads a single modified asset source in place (useful during mod development).
   GranularReloadResult reloadSingleAssetSource(String const& sourcePath);
@@ -152,7 +155,7 @@ public:
 
   // Ensures all Root members are loaded without waiting for them to be auto
   // loaded.
-  void fullyLoad();
+  void fullyLoad(bool loadOnlyBase = false);
 
   // Add a listener that will be called on Root reload.  Automatically managed,
   // if the listener is destroyed then it will automatically be removed from
@@ -172,7 +175,7 @@ public:
   // All of the Root member accessors are safe to call at any time after Root
   // initialization, if they are not loaded they will load before returning.
 
-  virtual AssetsConstPtr assets() override;
+  virtual AssetsConstPtr assets(bool loadOnlyBase = false) override;
   virtual ConfigurationPtr configuration() override;
 
   ObjectDatabaseConstPtr objectDatabase();
@@ -224,12 +227,15 @@ public:
   void hotReload();
 
 private:
-  static StringList scanForAssetSources(StringList const& directories, StringSet const& disabledSources = {});
+  static StringList scanForAssetSources(StringList const& directories, StringSet const& disabledSources = {}, bool disableAll = false);
   void resetDirtyDatabases(RootDatabaseMask dirtyMask, size_t& resetCount);
   template <typename T, typename... Params>
   static shared_ptr<T> loadMember(shared_ptr<T>& ptr, Mutex& mutex, char const* name, Params&&... params);
   template <typename T>
   static shared_ptr<T> loadMemberFunction(shared_ptr<T>& ptr, Mutex& mutex, char const* name, function<shared_ptr<T>()> loadFunction);
+
+  // bool baseOnly();
+  bool setBaseOnly(bool baseOnly);
 
   // m_configurationMutex must be held when calling
   void writeConfig();
@@ -378,6 +384,9 @@ private:
 
   CollectionDatabasePtr m_collectionDatabase;
   Mutex m_collectionDatabaseMutex;
+
+  // FezzedOne: Whether only the base assets are loaded. This one is behind the `m_assetsMutex`.
+  bool m_baseOnly;
 };
 
 } // namespace Star

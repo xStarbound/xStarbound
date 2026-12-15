@@ -20,17 +20,17 @@ namespace Star {
 
 namespace {
 
-bool isUnknownAuthor(String const& author) {
-  String trimmed = author.trim();
-  return trimmed.empty() || trimmed == "<n/a>";
-}
+  bool isUnknownAuthor(String const& author) {
+    String trimmed = author.trim();
+    return trimmed.empty() || trimmed == "<n/a>";
+  }
 
 } // namespace
 
 ModsMenu::ModsMenu(PaneManager* paneManager, ModProfileManagerPtr profileManager, SaveSwapCallback onSaveSwap)
-  : m_paneManager(paneManager),
-    m_profileManager(std::move(profileManager)),
-    m_onSaveSwap(std::move(onSaveSwap)) {
+    : m_paneManager(paneManager),
+      m_profileManager(std::move(profileManager)),
+      m_onSaveSwap(std::move(onSaveSwap)) {
   auto assets = Root::singleton().assets();
 
   GuiReader reader;
@@ -270,11 +270,7 @@ void ModsMenu::rebuildVisibleList(Maybe<String> const& preserveSourcePath) {
   for (size_t i = 0; i < m_mods.size(); ++i) {
     auto const& mod = m_mods[i];
     if (!query.empty()) {
-      bool matches = mod.friendlyName.toLower().contains(query)
-          || mod.name.toLower().contains(query)
-          || mod.author.toLower().contains(query)
-          || mod.sourcePath.toLower().contains(query)
-          || (mod.workshopId && mod.workshopId->contains(query));
+      bool matches = mod.friendlyName.toLower().contains(query) || mod.name.toLower().contains(query) || mod.author.toLower().contains(query) || mod.sourcePath.toLower().contains(query) || (mod.workshopId && mod.workshopId->contains(query));
       if (!matches)
         continue;
     }
@@ -637,8 +633,7 @@ void ModsMenu::applyChanges() {
           if (!profileLocalSet.contains(id) && !m_profileManager->localOnlyOverride(id).value(false))
             profileNonLocal.append(id);
         }
-        if (ModProfileManager::computeModCombinationKey(profileNonLocal)
-            == ModProfileManager::computeModCombinationKey(activeNonLocal)) {
+        if (ModProfileManager::computeModCombinationKey(profileNonLocal) == ModProfileManager::computeModCombinationKey(activeNonLocal)) {
           if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
             activeCustomSlot = activeProfile->customSaveSlot;
         } else {
@@ -667,8 +662,12 @@ void ModsMenu::applyChanges() {
           reloadResult.totalElapsedMs));
     }
   } catch (std::exception const& e) {
-    Logger::error("ModsMenu: Granular mod reload failed: {}", e.what());
-    setStatus("^red;Reload error (check log)");
+    Logger::error("[xSB] ModsMenu: Granular mod reload failed, reloading again with only base and xStarbound assets: {}", e.what());
+    // FezzedOne: Implicitly forces a full, from-scratch reload if mods were loaded, but avoids redundancy if the base-assets-only reload
+    // was already done.
+    volatile auto _ = root.assets(true);
+    (void)_;
+    setStatus("^red;Reload error (check log); mods not loaded");
   }
 }
 

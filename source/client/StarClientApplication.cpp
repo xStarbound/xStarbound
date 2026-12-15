@@ -1171,7 +1171,7 @@ void ClientApplication::updateMods(float dt) {
           } else if (Time::monotonicTime() - m_bootWorkshopDownloadStart < 30.0) {
             allNeededReady = false;
           } else {
-            Logger::warn("ClientApplication: Timed out waiting for boot Workshop mod '{}'; continuing without it", wid);
+            Logger::warn("ClientApplication: Exhausted 30-second timeout waiting to download Workshop mod '{}'; continuing without it", wid);
           }
         }
       }

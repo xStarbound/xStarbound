@@ -83,7 +83,7 @@ Root& Root::singleton() {
     return *ptr;
 }
 
-Root::Root(Settings settings) {
+Root::Root(Settings settings) : m_baseOnly(false) {
   Root* oldRoot = nullptr;
   if (!s_singleton.compare_exchange_strong(oldRoot, this))
     throw RootException("Singleton Root has been constructed twice");
@@ -373,14 +373,14 @@ void Root::reloadWithMods(StringList modDirectories) {
   }
 }
 
-void Root::fullyLoad() {
+void Root::fullyLoad(bool loadOnlyBase) {
   ZoneScoped;
   auto workerPool = WorkerPool("Root::fullyLoad", RootLoadThreads);
   List<WorkerPoolHandle> loaders;
 
   loaders.reserve(40);
 
-  loaders.append(workerPool.addWork(swallow(bind(&Root::assets, this))));
+  loaders.append(workerPool.addWork(swallow(bind(&Root::assets, this, loadOnlyBase))));
   loaders.append(workerPool.addWork(swallow(bind(&Root::configuration, this))));
   loaders.append(workerPool.addWork(swallow(bind(&Root::codexDatabase, this))));
   loaders.append(workerPool.addWork(swallow(bind(&Root::behaviorDatabase, this))));
@@ -451,28 +451,84 @@ String Root::toStoragePath(String const& path) const {
   return File::relativeTo(m_settings.storageDirectory, File::convertDirSeparators(path));
 }
 
-AssetsConstPtr Root::assets() {
+// bool Root::baseOnly() {
+//   MutexLocker locker(m_assetsMutex);
+//   return m_baseOnly;
+// }
+
+bool Root::setBaseOnly(bool baseOnly) {
+  MutexLocker locker(m_assetsMutex);
+  bool changed = m_baseOnly != baseOnly;
+  m_baseOnly = baseOnly;
+  return changed;
+}
+
+AssetsConstPtr Root::assets(bool loadOnlyBase) {
   // Read optional runtime config override before locking m_assetsMutex (preserving canonical lock order).
   Maybe<bool> releaseHandlesOverride;
   if (auto cfg = configuration())
     releaseHandlesOverride = cfg->get("releaseAssetFileHandles").optBool();
 
-  return loadMemberFunction<Assets>(m_assets, m_assetsMutex, "Assets", [this, releaseHandlesOverride]() {
-    StringList assetDirectories = m_settings.assetDirectories;
-    StringSet disabledSources;
-    {
-      MutexLocker locker(m_modsMutex);
-      assetDirectories.appendAll(m_modDirectories);
-      disabledSources = m_disabledAssetSources;
+  // FezzedOne: Ensures that if `loadOnlyBase` is enabled, xStarbound reloads only with the base assets from that point on.
+  // However, if `loadOnlyBase` is `false`, it doesn't automatically re-enable mods unless you explicitly fully or partially
+  // reload first.
+  if (loadOnlyBase && setBaseOnly(true)) {
+    try {
+      reload();
+    } catch (std::exception const& e) {
+      std::exception_ptr exception = std::current_exception();
+      volatile bool _ = setBaseOnly(false);
+      (void)_;
+      std::rethrow_exception(exception);
     }
+  }
 
-    Assets::Settings effectiveSettings = m_settings.assetsSettings;
-    if (releaseHandlesOverride)
-      effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+  return loadMemberFunction<Assets>(m_assets, m_assetsMutex, "Assets", [this, releaseHandlesOverride, loadOnlyBase]() {
+    if (!loadOnlyBase) {
+      try {
+        m_baseOnly = false;
+        StringList assetDirectories = m_settings.assetDirectories;
+        StringSet disabledSources;
+        {
+          MutexLocker locker(m_modsMutex);
+          assetDirectories.appendAll(m_modDirectories);
+          disabledSources = m_disabledAssetSources;
+        }
 
-    auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, disabledSources));
-    Logger::info("Assets digest is {}", hexEncode(assets->digest()));
-    return assets;
+        Assets::Settings effectiveSettings = m_settings.assetsSettings;
+        if (releaseHandlesOverride)
+          effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+
+        auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, disabledSources));
+        Logger::info("Assets digest is {}", hexEncode(assets->digest()));
+        return assets;
+      } catch (std::exception const& e) {
+        Logger::error("[xSB] Exception thrown while loading all assets, loading only 'base' and 'xSBassets': {}", outputException(e, true));
+        StringList assetDirectories = m_settings.assetDirectories;
+        Assets::Settings effectiveSettings = m_settings.assetsSettings;
+
+        if (releaseHandlesOverride)
+          effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+        // FezzedOne: Allowed to throw a fatal exception here if loading only the base and xStarbound assets causes any issues.
+        auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, StringSet{}, true));
+        Logger::info("Assets digest is {}", hexEncode(assets->digest()));
+        m_baseOnly = true;
+        return assets;
+      }
+    } else {
+      Logger::info("[xSB] Loading only 'base' and 'xSBassets'");
+      // m_baseOnly = true;
+      StringList assetDirectories = m_settings.assetDirectories;
+      Assets::Settings effectiveSettings = m_settings.assetsSettings;
+
+      if (releaseHandlesOverride)
+        effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+      // FezzedOne: Allowed to throw a fatal exception here if loading only the base and xStarbound assets causes any issues.
+      auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, StringSet{}, true));
+      Logger::info("Assets digest is {}", hexEncode(assets->digest()));
+      m_baseOnly = true;
+      return assets;
+    }
   });
 }
 
@@ -667,7 +723,7 @@ CollectionDatabaseConstPtr Root::collectionDatabase() {
   return loadMember(m_collectionDatabase, m_collectionDatabaseMutex, "CollectionDatabase");
 }
 
-StringList Root::scanForAssetSources(StringList const& directories, StringSet const& disabledSources) {
+StringList Root::scanForAssetSources(StringList const& directories, StringSet const& disabledSources, bool disableAll) {
   struct AssetSource {
     String path;
     Maybe<String> name;
@@ -683,6 +739,8 @@ StringList Root::scanForAssetSources(StringList const& directories, StringSet co
   // Scan for assets in each given directory, the first-level ordering of asset
   // sources comes from the scanning order here, and then alphabetically by the
   // file / directory name
+
+  if (disableAll) Logger::info("Root: Skipping all asset sources except 'base' and 'xSBassets'");
 
   for (auto const& directory : directories) {
     if (!File::isDirectory(directory)) {
@@ -730,8 +788,8 @@ StringList Root::scanForAssetSources(StringList const& directories, StringSet co
       if (auto nameJson = metadata.ptr("name"))
         quickName = nameJson->isType(Json::Type::String) ? nameJson->toString() : nameJson->repr();
       bool isCoreSource = quickName && (*quickName == "base" || *quickName == "xSBassets");
-      if (!isCoreSource && disabledSources.contains(fileName)) {
-        Logger::info("Root: Skipping disabled asset source '{}'", fileName);
+      if (!isCoreSource && (disableAll || disabledSources.contains(fileName))) {
+        if (!disableAll) Logger::info("Root: Skipping disabled asset source '{}'", fileName);
         continue;
       }
 

@@ -13,12 +13,13 @@ public:
   static RootBase* singletonPtr();
   static RootBase& singleton();
 
-  virtual AssetsConstPtr assets() = 0;
+  virtual AssetsConstPtr assets(bool loadOnlyBase = false) = 0;
   virtual ConfigurationPtr configuration() = 0;
+
 protected:
   RootBase();
 
   static atomic<RootBase*> s_singleton;
 };
 
-}
+} // namespace Star
