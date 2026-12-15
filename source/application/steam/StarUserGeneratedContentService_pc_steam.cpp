@@ -90,8 +90,8 @@ Maybe<std::pair<uint64_t, uint64_t>> SteamUserGeneratedContentService::contentDo
   uint64 downloaded = 0;
   uint64 total = 0;
   if (SteamUGC()->GetItemDownloadInfo(*maybeId, &downloaded, &total))
-    // FezzedOne: Apparently, MSVC needs explicit casts from `uint64` to `uint64_t` here.
-    return std::make_pair<uint64_t, uint64_t>((uint64_t)downloaded, (uint64_t)total);
+    // FezzedOne: Apparently, MSVC needs a little hand-holding here.
+    return std::pair<uint64_t, uint64_t>{downloaded, total};
   return {};
 }
 
