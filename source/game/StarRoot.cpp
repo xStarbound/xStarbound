@@ -829,8 +829,8 @@ StringList Root::scanForAssetSources(StringList const& directories, StringSet co
                 needsSubstitutionCheck = false;
               }
             } else {
-              Logger::warn("Root: Skipping duplicate asset source '{}' named '{}', previous source '{}' named '{}' substituting as '{}' has higher priority",
-                  assetSource->path, assetSource->name.value("<unnamed>"), oldAssetSource->path, oldAssetSource->name.value("<unnamed>"), substitute);
+              Logger::warn("Root: Skipping duplicate asset source '{}' named '{}' substituting as '{}', previous source '{}' named '{}' has higher priority",
+                  assetSource->path, assetSource->name.value("<unnamed>"), substitute, oldAssetSource->path, oldAssetSource->name.value("<unnamed>"));
             }
           } else {
             Logger::info("Root: Asset source '{}' named '{}' substituting as '{}'",
@@ -849,36 +849,38 @@ StringList Root::scanForAssetSources(StringList const& directories, StringSet co
   // When user-disabled mods are present (e.g. toggling non-local mods off or switching
   // profiles/server modlists), gracefully cascade-skip any remaining enabled mod whose
   // required dependency is disabled or missing instead of aborting the reload.
-  if (!disabledSources.empty()) {
-    bool prunedAny = true;
-    while (prunedAny) {
-      prunedAny = false;
-      for (auto it = assetSources.begin(); it != assetSources.end();) {
-        auto const& src = *it;
-        Maybe<String> missingReq;
-        for (auto const& req : src->requires_) {
-          if (!namedSources.contains(req)) {
-            missingReq = req;
-            break;
-          }
+  // FezzedOne: Skipped check for configured disabled asset sources. This prevents mods
+  // from doing the whole 'stop your game from loading if a dependency is missing' thing.
+  // if (!disabledSources.empty()) {
+  bool prunedAny = true;
+  while (prunedAny) {
+    prunedAny = false;
+    for (auto it = assetSources.begin(); it != assetSources.end();) {
+      auto const& src = *it;
+      Maybe<String> missingReq;
+      for (auto const& req : src->requires_) {
+        if (!namedSources.contains(req)) {
+          missingReq = req;
+          break;
         }
-        if (missingReq) {
-          Logger::warn("Root: Auto-skipping asset source '{}' because required dependency '{}' is disabled or missing",
-              src->name ? *src->name : src->path, *missingReq);
-          if (src->name && namedSources.value(*src->name) == src)
-            namedSources.remove(*src->name);
-          for (auto const& sub : src->substitutes) {
-            if (namedSources.value(sub) == src)
-              namedSources.remove(sub);
-          }
-          it = assetSources.erase(it);
-          prunedAny = true;
-        } else {
-          ++it;
+      }
+      if (missingReq) {
+        Logger::warn("Root: Auto-skipping asset source '{}' because required dependency '{}' is disabled or missing",
+            src->name ? *src->name : src->path, *missingReq);
+        if (src->name && namedSources.value(*src->name) == src)
+          namedSources.remove(*src->name);
+        for (auto const& sub : src->substitutes) {
+          if (namedSources.value(sub) == src)
+            namedSources.remove(sub);
         }
+        it = assetSources.erase(it);
+        prunedAny = true;
+      } else {
+        ++it;
       }
     }
   }
+  // }
 
   // Then, order asset sources so that lower priority assets come before higher
   // priority ones
@@ -890,13 +892,25 @@ StringList Root::scanForAssetSources(StringList const& directories, StringSet co
   // Finally, sort asset sources so that sources that have dependencies come
   // after their dependencies.
 
-  HashSet<shared_ptr<AssetSource>> workingSet;
+  OrderedHashSet<shared_ptr<AssetSource>> workingSet;
   OrderedHashSet<shared_ptr<AssetSource>> dependencySortedSources;
 
   function<void(shared_ptr<AssetSource>)> dependencySortVisit;
   dependencySortVisit = [&](shared_ptr<AssetSource> source) {
-    if (workingSet.contains(source))
-      throw StarException("Asset dependencies form a cycle");
+    // FezzedOne: Graceful dependency cycle handling.
+    if (workingSet.contains(source)) {
+      String workingSetString;
+      bool foundCulprit = false;
+      for (auto const& sourceToList : workingSet) {
+        if (sourceToList == source) foundCulprit = true;
+        if (!foundCulprit) continue;
+        workingSetString += strf("\n  '{}' at '{}'", sourceToList->name.value("<unnamed>"), sourceToList->path);
+      }
+      Logger::warn("[xSB] Root: Asset dependencies form a cycle; ignoring detected circular dependency loop. Affected asset sources may be loaded out of expected dependency order. "
+                   "Check the following asset sources for circular dependencies, includes or substitutions: {}",
+          workingSetString);
+      return;
+    }
 
     if (dependencySortedSources.contains(source))
       return;
@@ -961,10 +975,10 @@ StringList Root::scanForAssetSources(StringList const& directories, StringSet co
   }
 
   if (!baseAssetsFound)
-    throw StarException("Root: Base game assets not found! Make sure xStarbound is correctly installed.");
+    throw StarException("Root: Base game assets not found (or loaded)! Make sure xStarbound is correctly installed.");
 
   if (!xSbAssetsFound)
-    throw StarException("Root: xStarbound assets not found! Make sure xStarbound is correctly installed.");
+    throw StarException("Root: xStarbound assets not found (or loaded)! Make sure xStarbound is correctly installed.");
 
   return sourcePaths;
 }
