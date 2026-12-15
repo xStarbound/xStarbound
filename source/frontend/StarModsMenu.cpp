@@ -667,6 +667,7 @@ void ModsMenu::applyChanges() {
     // was already done.
     volatile auto _ = root.assets(true);
     (void)_;
+    root.fullyLoad(true);
     setStatus("^red;Reload error (check log); mods not loaded");
   }
 }
