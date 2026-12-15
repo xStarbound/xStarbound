@@ -1,18 +1,18 @@
 #include "StarUserGeneratedContentService_pc_steam.hpp"
-#include "StarLogging.hpp"
 #include "StarLexicalCast.hpp"
+#include "StarLogging.hpp"
 
 namespace Star {
 
 SteamUserGeneratedContentService::SteamUserGeneratedContentService(PcPlatformServicesStatePtr)
-  : m_callbackDownloadResult(this, &SteamUserGeneratedContentService::onDownloadResult) {};
+    : m_callbackDownloadResult(this, &SteamUserGeneratedContentService::onDownloadResult) {};
 
 StringList SteamUserGeneratedContentService::subscribedContentIds() const {
   List<PublishedFileId_t> contentIds(SteamUGC()->GetNumSubscribedItems(), {});
   SteamUGC()->GetSubscribedItems(contentIds.ptr(), contentIds.size());
   return contentIds.transformed([](PublishedFileId_t id) {
-      return String(toString(id));
-    });
+    return String(toString(id));
+  });
 }
 
 Maybe<String> SteamUserGeneratedContentService::contentDownloadDirectory(String const& contentId) const {
@@ -90,7 +90,8 @@ Maybe<std::pair<uint64_t, uint64_t>> SteamUserGeneratedContentService::contentDo
   uint64 downloaded = 0;
   uint64 total = 0;
   if (SteamUGC()->GetItemDownloadInfo(*maybeId, &downloaded, &total))
-    return std::make_pair<uint64_t, uint64_t>(downloaded, total);
+    // FezzedOne: Apparently, MSVC needs explicit casts from `uint64` to `uint64_t` here.
+    return std::make_pair<uint64_t, uint64_t>((uint64_t)downloaded, (uint64_t)total);
   return {};
 }
 
@@ -99,4 +100,4 @@ void SteamUserGeneratedContentService::onDownloadResult(DownloadItemResult_t* re
 }
 
 
-}
+} // namespace Star
