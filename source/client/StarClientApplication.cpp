@@ -1,5 +1,4 @@
 #include "StarClientApplication.hpp"
-#include "StarSteamWorkshopClient.hpp"
 #include "StarAssets.hpp"
 #include "StarConfiguration.hpp"
 #include "StarCurve25519.hpp"
@@ -14,6 +13,7 @@
 #include "StarPlayerStorage.hpp"
 #include "StarRoot.hpp"
 #include "StarRootLoader.hpp"
+#include "StarSteamWorkshopClient.hpp"
 #include "StarVersion.hpp"
 #include "StarVoice.hpp"
 #include "StarWorldClient.hpp"
@@ -195,7 +195,6 @@ void ClientApplication::shutdown() {
 void ClientApplication::applicationInit(ApplicationControllerPtr appController) {
   Application::applicationInit(appController);
 
-  auto assets = m_root->assets();
 
   { /* FezzedOne: Check the smuggling setting *once* at startup after asset preprocessing. */
     auto configuration = Root::singleton().configuration();
@@ -249,8 +248,22 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
     configuration->set("interfaceScale", 3.0f);
 
   appController->setTargetUpdateRate(updateRate);
-  appController->setApplicationTitle(assets->json("/client.config:windowTitle").toString());
   appController->setVSyncEnabled(vsync);
+
+  try {
+    auto assets = m_root->assets();
+    appController->setApplicationTitle(assets->json("/client.config:windowTitle").toString());
+    appController->setMaxFrameSkip(assets->json("/client.config:maxFrameSkip").toUInt());
+    appController->setUpdateTrackWindow(assets->json("/client.config:updateTrackWindow").toFloat());
+  } catch (std::exception const& e) {
+    Logger::error("[xSB] ClientApplication: Failed to load '/client.config' on startup; reloading with only 'base' and 'xSBassets' loaded: {}",
+        outputException(e, true));
+    GameObjectRegistry::cleanUpRegistry();
+    auto assets = m_root->assets(true);
+    appController->setApplicationTitle(assets->json("/client.config:windowTitle").toString());
+    appController->setMaxFrameSkip(assets->json("/client.config:maxFrameSkip").toUInt());
+    appController->setUpdateTrackWindow(assets->json("/client.config:updateTrackWindow").toFloat());
+  }
 
   if (fullscreen)
     appController->setFullscreenWindow(fullscreenSize);
@@ -260,9 +273,6 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
     appController->setMaximizedWindow();
   else
     appController->setNormalWindow(windowedSize);
-
-  appController->setMaxFrameSkip(assets->json("/client.config:maxFrameSkip").toUInt());
-  appController->setUpdateTrackWindow(assets->json("/client.config:updateTrackWindow").toFloat());
 
   if (auto jVoice = configuration->get("voice"))
     m_voice->loadJson(jVoice.toObject(), true);
@@ -858,13 +868,37 @@ void ClientApplication::changeState(MainAppState newState) {
   if (m_state == MainAppState::Quit)
     appController()->quit();
 
-  if (newState == MainAppState::Mods)
-    m_cinematicOverlay->load(m_root->assets()->json("/cinematics/mods/modloading.cinematic"));
-
+  if (newState == MainAppState::Mods) {
+    try {
+      m_cinematicOverlay->load(m_root->assets()->json("/cinematics/mods/modloading.cinematic"));
+    } catch (std::exception const& e) {
+      Logger::error("[xSB] ClientApplication: Failed to load mod loading cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
+          outputException(e, true));
+      GameObjectRegistry::cleanUpRegistry();
+      m_cinematicOverlay->load(m_root->assets(true)->json("/cinematics/mods/modloading.cinematic"));
+    }
+  }
   if (newState == MainAppState::Splash) {
-    m_cinematicOverlay->load(m_root->assets()->json("/cinematics/splash.cinematic"));
+    try {
+      m_cinematicOverlay->load(m_root->assets()->json("/cinematics/splash.cinematic"));
+    } catch (std::exception const& e) {
+      Logger::error("[xSB] ClientApplication: Failed to load splash cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
+          outputException(e, true));
+      GameObjectRegistry::cleanUpRegistry();
+      m_cinematicOverlay->load(m_root->assets(true)->json("/cinematics/splash.cinematic"));
+    }
     m_rootLoader = Thread::invoke("Async root loader", [this]() {
-      m_root->fullyLoad();
+      try {
+        m_root->reload();
+        m_root->fullyLoad();
+      } catch (std::exception const& e) {
+        Logger::error("[xSB] ClientApplication: Failed to fully load assets and databases on startup; reloading with only 'base' and 'xSBassets' loaded: {}",
+            outputException(e, true));
+        GameObjectRegistry::cleanUpRegistry();
+        volatile auto _ = m_root->assets(true);
+        (void)_;
+        m_root->fullyLoad(true);
+      }
     });
   }
 

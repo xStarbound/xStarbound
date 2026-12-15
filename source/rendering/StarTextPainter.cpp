@@ -542,6 +542,12 @@ void TextPainter::renderGlyph(String::Char c, Vec2F const& screenPos, unsigned f
 }
 
 FontPtr TextPainter::loadFont(String const& fontPath, Maybe<String> fontName) {
+  auto parseFontName = [](String const& path, String const& defaultName = "") -> String {
+    String name = AssetPath::filename(path);
+    name = name.substr(0, name.findLast("."));
+    return name.empty() ? defaultName : name;
+  };
+
   if (!fontName) {
     auto name = AssetPath::filename(fontPath);
     fontName.emplace(name.substr(0, name.findLast(".")));
@@ -549,7 +555,18 @@ FontPtr TextPainter::loadFont(String const& fontPath, Maybe<String> fontName) {
 
   auto assets = Root::singleton().assets();
 
-  auto font = assets->font(fontPath)->clone();
+  // FezzedOne: Added support for this OpenStarboundism so it doesn't crash on load.
+  FontPtr font{};
+  if (!fontPath.beginsWith("/")) {
+    for (auto& fontPathToCheck : assets->scanExtension("ttf")) {
+      if (parseFontName(fontPathToCheck).toLower() == fontPath.toLower()) {
+        font = assets->font(fontPathToCheck)->clone();
+        break;
+      }
+    }
+  }
+
+  if (!font) font = assets->font(fontPath)->clone();
   if (auto fontConfig = assets->json("/interface.config:font").opt(*fontName)) {
     font->setAlphaThreshold(fontConfig->getUInt("alphaThreshold", 0));
   }

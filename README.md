@@ -155,7 +155,11 @@ This is a fork of Starbound's source code; all credit for the original code goes
 
 ## Mod compatibility
 
-**Retail mods:** xStarbound v4.5+ is compatible with all retail Starbound mods out of the box, barring a very small handful of abandoned mods listed under _Unmaintained retail mods fixed by xSBCompat_ and _Mod incompatibilities_.
+**Retail mods:** xStarbound v4.5+ is compatible with almost all retail Starbound 1.4.4 mods out of the box, barring a very small handful of abandoned mods listed under _Unmaintained retail mods fixed by xSBCompat_ and _Mod incompatibilities_.
+
+As of xStarbound v5.1+, another exception to the rule is retail title screen mods that move the gear (mod manager) button in the lower right corner of the title screen; depending on how a given mod's patch file or asset override is structured, xStarbound's replacement of that button may cause patch errors to be logged and title screen changes to not be applied.
+
+On the other hand, xStarbound v5.1+'s changes to the mod manager window itself are designed to be as compatible as possible with retail mods that modify the window's appearance, so compatibility issues there are very unlikely.
 
 **«[oSB]»- and «[OpenSB]»-tagged mods:** Most «[oSB]»-tagged mods work on xStarbound, including shader mods as of xStarbound v4.8. However, a few of these mods require xSBCompat and several aren't supported because xStarbound is missing the required OpenStarbound features. See below.
 
@@ -234,7 +238,6 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [NamjeShipwright](https://github.com/namje0/namje_shipwright) — requires xStarbound, Asterbound or OpenStarbound.
 - [Natural Reactions](https://steamcommunity.com/sharedfiles/filedetails/?id=3827187927) — requires xStarbound, Asterbound, oSBM or OpenStarbound for asset preprocessing.
 - [Neki](https://steamcommunity.com/sharedfiles/filedetails/?id=2875605913) ([GitHub](https://github.com/hyperjuni/Neki)) and [Nekibound](https://steamcommunity.com/sharedfiles/filedetails/?id=2875605913) — head rotation no longer clips Neki ears in xStarbound as of v3.4.4.
-- [NEONPUNK Title Screen [oSB]](https://steamcommunity.com/sharedfiles/filedetails/?id=3359876550) — OpenStarbound title screen replacement mod that should be supported by xStarbound; report any visual issues.
 - [No Falling or Cascading Blocks](https://steamcommunity.com/sharedfiles/filedetails/?id=3795740702) — requires xStarbound, Asterbound, oSBM or OpenStarbound; is server-side. Be careful when exploring the Ruin with this mod installed!
 - [No Food Rotting](https://steamcommunity.com/sharedfiles/filedetails/?id=3484110634) — requires xStarbound, Asterbound, oSBM or OpenStarbound. Is client-side.
 - [Nytes Ship Parts](https://steamcommunity.com/sharedfiles/filedetails/?id=3777627193) — the OpenStarbound-specific patches require xStarbound, Asterbound, oSBM or OpenStarbound.
@@ -245,7 +248,6 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Pan Dimensional Vending](https://steamcommunity.com/sharedfiles/filedetails/?id=3464213838&searchtext=) — requires OpenStarbound, Asterbound or xStarbound.
 - [Persona Roleplay Suite](https://steamcommunity.com/sharedfiles/filedetails/?id=3602045663) ([GitLab](https://gitlab.ysrv.de/fluffybound/persona)) — requires xStarbound v4.5.2+, Asterbound or OpenStarbound v0.1.15+ for full functionality (particularly player render layer support). On xClient, install xSBCompat if you do multi-charactering or use FezzedTech — the xSBCompat patch fixes some compatibility issues with xStarbound's multi-player-character feature (`/add`, `/remove`, xPlayer, etc.) and resolves a minor FezzedTech compatibility issue that can override poses and rotations.
 - [Pet Commander](https://steamcommunity.com/sharedfiles/filedetails/?id=3835387060) — the keybind is supported by xStarbound, oSBM and OpenStarbound.
-- [Phantasy Starbound Title](https://steamcommunity.com/sharedfiles/filedetails/?id=3475986947) — OpenStarbound title screen replacement mod that should be supported by xStarbound; report any visual issues.
 - [Planet Search](https://steamcommunity.com/sharedfiles/filedetails/?id=3269792617) — fully supported by xStarbound.
 - [PuppetLab!](https://steamcommunity.com/sharedfiles/filedetails/?id=3836960204) and [PuppetLab Lite!](https://steamcommunity.com/sharedfiles/filedetails/?id=3838312208) — these require xStarbound, OpenStarbound or oSBM for clipboard support.
 - [Quality of Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3852523087) — requires xStarbound, Asterbound or OpenStarbound. xStarbound recommended. Not a client-side mod.
@@ -402,8 +404,10 @@ The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due 
 - [Crafting Overhaul](https://steamcommunity.com/sharedfiles/filedetails/?id=3659637859) — OpenStarbound mod with the same author as CosmicExt. Also has compiled bytecode.
 - [Crew Band](https://steamcommunity.com/sharedfiles/filedetails/?id=3791721686) — not compatible with xStarbound because it depends on Asterbound/OpenStarbound/oSBM's NPC `songbook` callbacks _and_ retail-incompatible netcode (meaning an Asterbound or OpenStarbound server is _required_). Consider using xClient's retail-netcode-compatible multi-character support (optionally with xPlayer or This Squad of Mine) instead.
 - [Light Limiter](https://steamcommunity.com/sharedfiles/filedetails/?id=3470727854) — neither compatible with nor necessary on xStarbound for obvious reasons.
+- [NEONPUNK Title Screen [oSB]](https://steamcommunity.com/sharedfiles/filedetails/?id=3359876550) — partially incompatible with xStarbound.
 - [OpenStarbound Revert](https://steamcommunity.com/sharedfiles/filedetails/?id=3509533339) — ditto.
 - [OpenUI](https://steamcommunity.com/workshop/filedetails/?id=3546647977), its [Race Extender](https://steamcommunity.com/sharedfiles/filedetails/?id=3546654953) and other OpenUI extensions — these have glaring visual issues (namely, the main settings dialogue, server connection dialogue and escape/pause menu) that warrant placing these mods under _Mod incompatibilities_.
+- [Phantasy Starbound Title](https://steamcommunity.com/sharedfiles/filedetails/?id=3475986947) — likely not fully compatible with xStarbound.
 - [Slow Movement](https://steamcommunity.com/sharedfiles/filedetails/?id=3847884010) — depends on a patch to OpenStarbound's Mod Binds dialogue. Several settings are not visible or changeable with xStarbound's equivalent. Roleplayers should consider using FezzedTech on xStarbound instead for similar functionality.
 - [Stuck Energy Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3840290285) — is a fix for a (now) stable-OpenStarbound-only bug (which may also manifest on oSBM). Redundant on xStarbound, Asterbound and retail Starbound.
 
@@ -437,6 +441,7 @@ The following mods are dependent on legacy DLLs and thus at least partially _inc
 The following retail mods are _NOT_ fully compatible with xStarbound due to redundancy or visual issues:
 
 - [1x UI scaling](https://steamcommunity.com/sharedfiles/filedetails/?id=1782208070), [3x UI scaling](https://steamcommunity.com/sharedfiles/filedetails/?id=2681858844), [4x UI scaling](https://steamcommunity.com/sharedfiles/filedetails/?id=2870596125) and other UI scaling mods — these won't do anything and are redundant. Any non-scaling features in such mods should still work though.
+- [Alternative Mods Menu Button](https://steamcommunity.com/sharedfiles/filedetails/?id=744929741) — not fully visually compatible with xStarbound v5.1+. On xStarbound, this mod's **MODS** button is forced onto the right side, looks wonky, leaves an OpenStarbound-like gap between **OPTIONS** and **QUIT**.
 - [Futara's Dragon Pixel Full Bright Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=2422986190) — not compatible with xStarbound or any other major fork because retail shaders are no longer supported by the forks. That said, all major forks include this shader's main feature, fullbright for pixels with an alpha value of 254 (or `fe` in hexadecimal); this «alpha fullbright» can be disabled if desired in xClient's shaders menu under xShade. If requested, a compatibility shim for retail shaders may be added to xSBCompat.
 - [Optimizebound](https://steamcommunity.com/sharedfiles/filedetails/?id=902555153) and its [two](https://steamcommunity.com/sharedfiles/filedetails/?id=2954344118) [counterparts](https://steamcommunity.com/sharedfiles/filedetails/?id=2954354494) — their PNG compression does not play well with xClient's hardware cursor, potentially making it invisible. Use `/cursor off` if you want to use these mods.
 

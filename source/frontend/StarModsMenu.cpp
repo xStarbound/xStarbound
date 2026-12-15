@@ -665,6 +665,7 @@ void ModsMenu::applyChanges() {
     Logger::error("[xSB] ModsMenu: Granular mod reload failed, reloading again with only base and xStarbound assets: {}", e.what());
     // FezzedOne: Implicitly forces a full, from-scratch reload if mods were loaded, but avoids redundancy if the base-assets-only reload
     // was already done.
+    GameObjectRegistry::cleanUpRegistry();
     volatile auto _ = root.assets(true);
     (void)_;
     root.fullyLoad(true);
