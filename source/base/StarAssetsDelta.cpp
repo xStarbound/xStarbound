@@ -1,5 +1,5 @@
-#include "StarAssets.hpp"
 #include "StarAssetPath.hpp"
+#include "StarAssets.hpp"
 #include "StarDataStreamDevices.hpp"
 #include "StarDirectoryAssetSource.hpp"
 #include "StarFile.hpp"
@@ -16,31 +16,31 @@ namespace Star {
 
 namespace {
 
-constexpr char const* AssetsPatchSuffix = ".patch";
-constexpr char const* AssetsLuaPatchSuffix = ".patch.lua";
-constexpr char const* AssetsPlutoPatchSuffix = ".patch.pluto";
+  constexpr char const* AssetsPatchSuffix = ".patch";
+  constexpr char const* AssetsLuaPatchSuffix = ".patch.lua";
+  constexpr char const* AssetsPlutoPatchSuffix = ".patch.pluto";
 
-bool pathIsInOrUnderDir(String const& assetPath, CaseInsensitiveStringSet const& dirs) {
-  if (dirs.empty())
+  bool pathIsInOrUnderDir(String const& assetPath, CaseInsensitiveStringSet const& dirs) {
+    if (dirs.empty())
+      return false;
+    String dir = AssetPath::directory(assetPath);
+    while (true) {
+      if (dirs.contains(dir))
+        return true;
+      if (dir == "/" || dir.empty())
+        break;
+      // Strip trailing slash then step up one directory level.
+      String trimmed = dir;
+      while (trimmed.size() > 1 && trimmed.endsWith("/"))
+        trimmed = trimmed.substr(0, trimmed.size() - 1);
+      auto lastSlash = trimmed.findLast('/');
+      if (lastSlash == NPos || lastSlash == 0)
+        dir = "/";
+      else
+        dir = trimmed.substr(0, lastSlash + 1);
+    }
     return false;
-  String dir = AssetPath::directory(assetPath);
-  while (true) {
-    if (dirs.contains(dir))
-      return true;
-    if (dir == "/" || dir.empty())
-      break;
-    // Strip trailing slash then step up one directory level.
-    String trimmed = dir;
-    while (trimmed.size() > 1 && trimmed.endsWith("/"))
-      trimmed = trimmed.substr(0, trimmed.size() - 1);
-    auto lastSlash = trimmed.findLast('/');
-    if (lastSlash == NPos || lastSlash == 0)
-      dir = "/";
-    else
-      dir = trimmed.substr(0, lastSlash + 1);
   }
-  return false;
-}
 
 } // namespace
 
@@ -68,10 +68,16 @@ bool Assets::sourceHasPreprocessorScripts(AssetSourcePtr const& source) {
   if (!scripts || !scripts->isType(Json::Type::Object))
     return false;
   for (char const* group : {"onLoad", "postLoad"}) {
-    if (auto arr = scripts->optArray(group)) {
-      if (!arr->empty())
-        return true;
-    }
+    // FezzedOne: Just to keep existing xStarbound behaviour. The actual warning is handled in
+    // `Assets::runSourceLoadScripts`, but this does mean that loading an asset source with
+    // a wrongly typed non-null `"onLoad"` or `"postLoad"` value gets the slower loading/reloading path.
+    auto val = scripts->opt(group).value(Json());
+    if (val.isNull()) continue;
+    if (!val.isType(Json::Type::Array))
+      return true;
+    auto arr = val.toArray();
+    if (!arr.empty())
+      return true;
   }
   return false;
 }
@@ -238,16 +244,14 @@ void Assets::evictCachesForDelta(AssetDelta& delta, bool sourceAdded, HashSet<As
       shouldEvict = true;
     } else if (it->first.type == AssetType::Image && pathIsInOrUnderDir(it->first.path.basePath, delta.affectedFramesDirs)) {
       shouldEvict = true;
-    } else if (it->first.type == AssetType::Image && !it->first.path.directives.empty()
-        && (delta.affectedExtensions.contains("png") || !delta.affectedFramesDirs.empty())) {
+    } else if (it->first.type == AssetType::Image && !it->first.path.directives.empty() && (delta.affectedExtensions.contains("png") || !delta.affectedFramesDirs.empty())) {
       StringList refPaths;
       it->first.path.directives.forEach([&](auto const& entry, Directives const&) {
         addImageOperationReferences(entry.operation, refPaths);
       });
       for (auto const& ref : refPaths) {
         auto refComponents = AssetPath::split(ref);
-        if (delta.affectedPaths.contains(refComponents.basePath)
-            || pathIsInOrUnderDir(refComponents.basePath, delta.affectedFramesDirs)) {
+        if (delta.affectedPaths.contains(refComponents.basePath) || pathIsInOrUnderDir(refComponents.basePath, delta.affectedFramesDirs)) {
           shouldEvict = true;
           break;
         }
@@ -267,9 +271,7 @@ void Assets::evictCachesForDelta(AssetDelta& delta, bool sourceAdded, HashSet<As
 
   // Drop pending queue items referencing evicted/affected paths (or PostProcess items whose cache entry was evicted).
   for (auto it = m_queue.begin(); it != m_queue.end();) {
-    if (delta.affectedPaths.contains(it->first.path.basePath)
-        || (it->first.type == AssetType::Image && pathIsInOrUnderDir(it->first.path.basePath, delta.affectedFramesDirs))
-        || (it->second == QueuePriority::PostProcess && !m_assetsCache.contains(it->first)))
+    if (delta.affectedPaths.contains(it->first.path.basePath) || (it->first.type == AssetType::Image && pathIsInOrUnderDir(it->first.path.basePath, delta.affectedFramesDirs)) || (it->second == QueuePriority::PostProcess && !m_assetsCache.contains(it->first)))
       it = m_queue.erase(it);
     else
       ++it;
@@ -284,9 +286,7 @@ void Assets::evictCachesForDelta(AssetDelta& delta, bool sourceAdded, HashSet<As
         ++it;
     }
     for (auto it = m_bestFramesFiles.begin(); it != m_bestFramesFiles.end();) {
-      if (delta.affectedPaths.contains(it->first)
-          || delta.affectedPaths.contains(it->second)
-          || pathIsInOrUnderDir(it->first, delta.affectedFramesDirs))
+      if (delta.affectedPaths.contains(it->first) || delta.affectedPaths.contains(it->second) || pathIsInOrUnderDir(it->first, delta.affectedFramesDirs))
         it = m_bestFramesFiles.erase(it);
       else
         ++it;
@@ -314,8 +314,7 @@ void Assets::evictCachesForDelta(AssetDelta& delta, bool sourceAdded, HashSet<As
       }
       if (!evictCtx) {
         for (auto const& path : delta.affectedPaths) {
-          if ((path.endsWith(".lua", String::CaseInsensitive) || path.endsWith(".pluto", String::CaseInsensitive))
-              && it->first.endsWith(path, String::CaseInsensitive)) {
+          if ((path.endsWith(".lua", String::CaseInsensitive) || path.endsWith(".pluto", String::CaseInsensitive)) && it->first.endsWith(path, String::CaseInsensitive)) {
             evictCtx = true;
             break;
           }
@@ -426,9 +425,7 @@ void Assets::rebuildIndexFromCachedSources(StringList const& newAssetSources, As
 
   for (auto const& entry : m_files) {
     auto oldIt = oldSnapshot.find(entry.first);
-    if (oldIt == oldSnapshot.end()
-        || !sourcesEqualForPath(entry.first, oldIt->second.source, entry.second.source)
-        || !patchListsEqual(oldIt->second.patches, entry.second.patchSources)) {
+    if (oldIt == oldSnapshot.end() || !sourcesEqualForPath(entry.first, oldIt->second.source, entry.second.source) || !patchListsEqual(oldIt->second.patches, entry.second.patchSources)) {
       delta.affectedPaths.insert(entry.first);
     }
   }
@@ -595,12 +592,7 @@ AssetDelta Assets::applySourceDelta(StringList const& newAssetSources, bool chec
       actuallyValidNewSources = std::move(effectiveNewSources);
     }
 
-    bool canUseInPlaceFastPath = (oldRemaining == newRemaining)
-        && allAdditionsAtEnd
-        && !m_hasPreprocessorScripts
-        && !additionsHaveScripts
-        && staleSourcePaths.empty()
-        && !anyDirectoryChanged;
+    bool canUseInPlaceFastPath = (oldRemaining == newRemaining) && allAdditionsAtEnd && !m_hasPreprocessorScripts && !additionsHaveScripts && staleSourcePaths.empty() && !anyDirectoryChanged;
 
     if (canUseInPlaceFastPath) {
       // Pure O(|changed mod files|) removal + append without touching any unchanged source!
