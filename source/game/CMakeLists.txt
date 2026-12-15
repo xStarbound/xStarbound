@@ -17,6 +17,8 @@ add_library(star_game_main STATIC
         StarAnimation.hpp
         StarArmorWearer.cpp
         StarArmorWearer.hpp
+        StarAssetDatabaseClassifier.cpp
+        StarAssetDatabaseClassifier.hpp
         StarBehaviorDatabase.cpp
         StarBehaviorDatabase.hpp
         StarBehaviorState.cpp
@@ -136,6 +138,8 @@ add_library(star_game_main STATIC
         StarMaterialTypes.hpp
         StarMicroDungeon.cpp
         StarMicroDungeon.hpp
+        StarModProfileManager.cpp
+        StarModProfileManager.hpp
         StarModStorage.hpp
         StarModStorage.cpp
         StarMonster.cpp
@@ -220,8 +224,11 @@ add_library(star_game_main STATIC
         StarRoot.hpp
         StarRootLoader.cpp
         StarRootLoader.hpp
+        StarRootModReload.cpp
         StarServerClientContext.cpp
         StarServerClientContext.hpp
+        StarServerModSync.cpp
+        StarServerModSync.hpp
         StarSky.cpp
         StarSky.hpp
         StarSkyParameters.cpp
@@ -254,6 +261,8 @@ add_library(star_game_main STATIC
         StarStatusController.hpp
         StarStatusEffectDatabase.cpp
         StarStatusEffectDatabase.hpp
+        StarSteamWorkshopClient.cpp
+        StarSteamWorkshopClient.hpp
         StarStatusTypes.cpp
         StarStatusTypes.hpp
         StarStoredFunctions.cpp

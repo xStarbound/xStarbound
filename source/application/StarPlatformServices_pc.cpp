@@ -1,6 +1,7 @@
 #include "StarLogging.hpp"
 #include "StarPlatformServices_pc.hpp"
 #include "StarP2PNetworkingService_pc.hpp"
+#include "StarDesktopService_sdl.hpp"
 
 #ifdef STAR_ENABLE_STEAM_INTEGRATION
 #include "StarStatisticsService_pc_steam.hpp"
@@ -134,6 +135,9 @@ PcPlatformServicesUPtr PcPlatformServices::create(String const& path, StringList
     services->m_desktopService = make_shared<SteamDesktopService>(services->m_state);
   }
 #endif
+
+  if (!services->m_desktopService)
+    services->m_desktopService = make_shared<SdlDesktopService>();
 
 #ifdef STAR_ENABLE_DISCORD_INTEGRATION
   MutexLocker discordLocker(services->m_state->discordMutex);

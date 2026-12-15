@@ -68,10 +68,12 @@ void PackedAssetSource::build(DirectoryAssetSource& directorySource, String cons
   ds.write(indexStart);
 }
 
-PackedAssetSource::PackedAssetSource(String const& filename) {
-  m_packedFile = File::open(filename, IOMode::Read);
+PackedAssetSource::PackedAssetSource(String const& filename, bool releaseFileHandles)
+  : m_packedFileName(filename), m_releaseFileHandles(releaseFileHandles) {
+  FilePtr file = File::open(filename, IOMode::Read);
+  m_fileIdentity = file->identity();
 
-  DataStreamIODevice ds(m_packedFile);
+  DataStreamIODevice ds(file);
   if (ds.readBytes(8) != ByteArray("SBAsset6", 8))
     throw AssetSourceException("Packed assets file format unrecognized!");
 
@@ -83,6 +85,12 @@ PackedAssetSource::PackedAssetSource(String const& filename) {
     throw AssetSourceException("No index header found!");
   ds.read(m_metadata);
   ds.read(m_index);
+
+  if (m_releaseFileHandles) {
+    file->close();
+  } else {
+    m_packedFile = std::move(file);
+  }
 }
 
 JsonObject PackedAssetSource::metadata() const {
@@ -95,14 +103,26 @@ StringList PackedAssetSource::assetPaths() const {
 
 IODevicePtr PackedAssetSource::open(String const& path) {
   struct AssetReader : public IODevice {
-    AssetReader(FilePtr file, String path, StreamOffset offset, StreamOffset size)
-      : file(file), path(path), fileOffset(offset), assetSize(size), assetPos(0) {
+    AssetReader(FilePtr file, String packedFileName, String path, StreamOffset offset, StreamOffset size)
+      : file(std::move(file)),
+        packedFileName(std::move(packedFileName)),
+        path(std::move(path)),
+        fileOffset(offset),
+        assetSize(size),
+        assetPos(0) {
       setMode(IOMode::Read);
     }
 
     size_t read(char* data, size_t len) override {
       len = min<StreamOffset>(len, assetSize - assetPos);
-      file->readFullAbsolute(fileOffset + assetPos, data, len);
+      if (len == 0)
+        return 0;
+      if (file) {
+        file->readFullAbsolute(fileOffset + assetPos, data, len);
+      } else {
+        auto tempFile = File::open(packedFileName, IOMode::Read);
+        tempFile->readFullAbsolute(fileOffset + assetPos, data, len);
+      }
       assetPos += len;
       return len;
     }
@@ -120,7 +140,7 @@ IODevicePtr PackedAssetSource::open(String const& path) {
     }
 
     String deviceName() const override {
-      return strf("{}:{}", file->deviceName(), path);
+      return strf("{}:{}", file ? file->deviceName() : packedFileName, path);
     }
 
     bool atEnd() override {
@@ -137,6 +157,7 @@ IODevicePtr PackedAssetSource::open(String const& path) {
     }
 
     FilePtr file;
+    String packedFileName;
     String path;
     StreamOffset fileOffset;
     StreamOffset assetSize;
@@ -147,7 +168,12 @@ IODevicePtr PackedAssetSource::open(String const& path) {
   if (!p)
     throw AssetSourceException::format("Requested file '{}' does not exist in the packed assets file", path);
 
-  return make_shared<AssetReader>(m_packedFile, path, p->first, p->second);
+  FilePtr heldFile;
+  if (!m_releaseFileHandles) {
+    MutexLocker locker(m_fileMutex);
+    heldFile = m_packedFile;
+  }
+  return make_shared<AssetReader>(std::move(heldFile), m_packedFileName, path, p->first, p->second);
 }
 
 ByteArray PackedAssetSource::read(String const& path) {
@@ -156,8 +182,52 @@ ByteArray PackedAssetSource::read(String const& path) {
     throw AssetSourceException::format("Requested file '{}' does not exist in the packed assets file", path);
 
   ByteArray data(p->second, 0);
-  m_packedFile->readFullAbsolute(p->first, data.ptr(), p->second);
+  if (m_releaseFileHandles) {
+    auto tempFile = File::open(m_packedFileName, IOMode::Read);
+    tempFile->readFullAbsolute(p->first, data.ptr(), p->second);
+    return data;
+  }
+
+  FilePtr heldFile;
+  {
+    MutexLocker locker(m_fileMutex);
+    heldFile = m_packedFile;
+  }
+  if (heldFile) {
+    heldFile->readFullAbsolute(p->first, data.ptr(), p->second);
+  } else {
+    auto tempFile = File::open(m_packedFileName, IOMode::Read);
+    tempFile->readFullAbsolute(p->first, data.ptr(), p->second);
+  }
   return data;
+}
+
+bool PackedAssetSource::isStale() const {
+  FileIdentity diskId = File::fileIdentity(m_packedFileName);
+  if (!diskId.exists || diskId.deletePending || diskId.isDirectory)
+    return true;
+  if (diskId != m_fileIdentity)
+    return true;
+
+  MutexLocker locker(m_fileMutex);
+  if (m_packedFile && m_packedFile->isOpen()) {
+    FileIdentity openId = m_packedFile->identity();
+    if (!openId.exists || openId.deletePending || openId.linkCount == 0 || openId != m_fileIdentity)
+      return true;
+  }
+  return false;
+}
+
+void PackedAssetSource::releaseHandle() {
+  MutexLocker locker(m_fileMutex);
+  if (m_packedFile) {
+    m_packedFile->close();
+    m_packedFile.reset();
+  }
+}
+
+bool PackedAssetSource::releasesFileHandles() const {
+  return m_releaseFileHandles;
 }
 
 }

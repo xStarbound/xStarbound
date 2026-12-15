@@ -115,9 +115,6 @@ Maybe<RectU> FramesSpecification::getRect(String const& frame) const {
 
 Assets::Assets(Settings settings, StringList assetSources) {
   ZoneScoped;
-  const char* const AssetsPatchSuffix = ".patch";
-  const char* const AssetsLuaPatchSuffix = ".patch.lua";
-  const char* const AssetsPlutoPatchSuffix = ".patch.pluto";
 
   m_settings = std::move(settings);
   size_t pixelLimit = m_settings.imageOperationPixelLimit;
@@ -128,6 +125,8 @@ Assets::Assets(Settings settings, StringList assetSources) {
   Directives::setDirectiveStringLengthLimit(lengthLimit);
   Directives::setDirectivesCacheTimeToLive(m_settings.directivesCacheTimeToLive);
   m_stopThreads = false;
+  m_pauseWorkers = false;
+  m_hasPreprocessorScripts = false;
   m_assetSources = std::move(assetSources);
 
   // OpenStarbound: Run any asset loading scripts, then load any modified assets and asset patches (both JSON and Lua).
@@ -335,262 +334,23 @@ Assets::Assets(Settings settings, StringList assetSources) {
 
   List<pair<String, AssetSourcePtr>> sources;
 
-  auto addSource = [&](String const& sourcePath, AssetSourcePtr source) {
-    m_assetSourcePaths.add(sourcePath, source);
-
-    for (auto const& filename : source->assetPaths()) {
-      if (filename.contains(AssetsPatchSuffix, String::CaseInsensitive)) {
-        if (filename.endsWith(AssetsPatchSuffix, String::CaseInsensitive)) {
-          auto targetPatchFile = filename.substr(0, filename.size() - strlen(AssetsPatchSuffix));
-          if (auto p = m_files.ptr(targetPatchFile))
-            p->patchSources.append({filename, source});
-        } else if (filename.endsWith(AssetsLuaPatchSuffix, String::CaseInsensitive)) {
-          auto targetPatchFile = filename.substr(0, filename.size() - strlen(AssetsLuaPatchSuffix));
-          if (auto p = m_files.ptr(targetPatchFile))
-            p->patchSources.append({filename, source});
-        } else if (filename.endsWith(AssetsPlutoPatchSuffix, String::CaseInsensitive)) {
-          auto targetPatchFile = filename.substr(0, filename.size() - strlen(AssetsPlutoPatchSuffix));
-          if (auto p = m_files.ptr(targetPatchFile))
-            p->patchSources.append({filename, source});
-        } else {
-          for (int i = 0; i < 10; i++) {
-            if (filename.endsWith(AssetsPatchSuffix + toString(i), String::CaseInsensitive)) {
-              auto targetPatchFile = filename.substr(0, filename.size() - (strlen(AssetsPatchSuffix) + 1));
-              if (auto p = m_files.ptr(targetPatchFile))
-                p->patchSources.append({filename, source});
-              break;
-            }
-          }
-        }
-      }
-
-      auto& descriptor = m_files[filename];
-      descriptor.sourceName = filename;
-      descriptor.source = source;
-      m_filesByExtension[AssetPath::extension(filename).toLower()].insert(filename);
-    }
-  };
-
-  auto runLoadScripts = [&](String const& groupName, String const& sourcePath, AssetSourcePtr source, List<pair<String, AssetSourcePtr>> const& sources) {
-    ZoneScopedN("Assets::runLoadScripts");
-    // Runs any load scripts specified in the asset source's `_metadata` file. Not to be confused with `.patch.lua` scripts!
-    auto metadata = source->metadata();
-    if (auto scripts = metadata.ptr("scripts")) {
-      if (scripts->isType(Json::Type::Object)) {
-        auto sourceName = metadata.value("name", File::baseName(sourcePath));
-
-        String sourceNameStr = strf("{}", sourceName);
-        if (sourceName.type() == Json::Type::String) sourceNameStr = sourceName.toString();
-
-        auto jScriptGroup = scripts->get(groupName, Json());
-
-        if (!jScriptGroup.isNull() && !jScriptGroup.isType(Json::Type::Array)) {
-          Logger::warn("Ignored non-array \"{}\" value in preprocessor script config for asset source '{}'", groupName, sourceNameStr);
-        } else if (jScriptGroup.isType(Json::Type::Array)) {
-          if (auto scriptGroup = scripts->optArray(groupName)) {
-            String memoryName = strf("{}::{}", sourceNameStr, groupName);
-            // FezzedOne: Add all metadata keys from the base asset source to any memory asset source derived from it, then change the name accordingly.
-            JsonObject memoryMetadata = source->metadata(); // { {"name", memoryName} };
-            memoryMetadata.set("name", memoryName);
-            auto memoryAssetsPtr = makeObject<MemoryAssetSource>(memoryName, memoryMetadata);
-            auto memoryAssets = SmugglePtr<MemoryAssetSource>(memoryAssetsPtr);
-            auto sourceHandle = SmugglePtr(source);
-
-            Logger::info("Running {} preprocessing scripts for asset source '{}': {}", groupName == "onLoad" ? "on-load" : "post-load", sourceNameStr, *scriptGroup);
-
-            try {
-              auto context = luaEngine->createContext();
-
-              // FezzedOne: Added `require` to preprocessor scripts.
-              context.setRequireFunction([&, sourceHandle](LuaContext& context, LuaString const& module) {
-                if (!context.get("_SBLOADED").is<LuaTable>())
-                  context.set("_SBLOADED", context.createTable());
-                auto t = context.get<LuaTable>("_SBLOADED");
-                if (!t.contains(module)) {
-                  t.set(module, true);
-                  const String path = module.toString();
-                  ByteArray script;
-                  if (m_files.contains(path)) {
-                    script = this->read(path);
-                  } else if (sourceHandle) {
-                    // FezzedOne: Needed in case `require` gets smuggled.
-                    script = sourceHandle->read(path);
-                  } else {
-                    return;
-                  }
-                  context.load(script, path);
-                }
-              });
-
-              /* FezzedOne: Inlined `decorateLuaContext` to fix an optimisation-related segfault on some builds. */
-              if (memoryAssets) {
-                // Kae: Re-add the assets callbacks with more callbacks.
-                context.remove("assets");
-                auto callbacks = makeBaseAssetCallbacks(false);
-                callbacks.registerCallback("add", [this, &source, &memoryAssets](LuaEngine& engine, String const& path, LuaValue const& data) {
-                  // FezzedOne: Needs a lifetime check because of a shared Lua VM.
-                  if (memoryAssets) {
-                    auto assetSourceHandle = memoryAssets.m_ptr.ptr<std::weak_ptr<MemoryAssetSource>>()->lock();
-                    ByteArray bytes;
-                    Image imageCopy;
-                    bool isImage = false;
-                    if (auto str = engine.luaMaybeTo<String>(data))
-                      bytes = ByteArray(str->utf8Ptr(), str->utf8Size());
-                    else if (auto image = engine.luaMaybeTo<Image>(data)) {
-                      imageCopy = *image;
-                      isImage = true;
-                    } else if (auto rawBytes = engine.luaMaybeTo<ByteArray>(data)) {
-                      bytes = *rawBytes;
-                    } else {
-                      auto json = engine.luaTo<Json>(data).repr();
-                      bytes = ByteArray(json.utf8Ptr(), json.utf8Size());
-                    }
-                    if (isImage)
-                      memoryAssets->set(path, imageCopy);
-                    else
-                      memoryAssets->set(path, bytes);
-
-                    // FezzedOne: Make sure the asset gets added to the overall file list.
-                    if (m_files.ptr(path)) {
-                      auto& descriptor = m_files[path];
-                      descriptor.sourceName = path;
-                      descriptor.source = assetSourceHandle;
-                    } else {
-                      m_files[path] = {
-                          // FezzedOne: Fixed MSVC compatibility.
-                          path,
-                          assetSourceHandle,
-                          {},
-                      };
-                    }
-                    m_filesByExtension[AssetPath::extension(path).toLower()].insert(path);
-                  }
-                });
-
-                callbacks.registerCallback("patch", [this, &memoryAssets](String const& path, String const& patchPath) -> bool {
-                  if (auto file = m_files.ptr(path)) {
-                    // FezzedOne: Needs a lifetime check.
-                    if (memoryAssets && memoryAssets->contains(patchPath)) {
-                      auto assetSourceHandle = memoryAssets.m_ptr.ptr<std::weak_ptr<MemoryAssetSource>>()->lock();
-                      file->patchSources.append(make_pair(patchPath, assetSourceHandle));
-                      return true;
-                    } else {
-                      if (auto asset = m_files.ptr(patchPath)) {
-                        file->patchSources.append(make_pair(patchPath, asset->source));
-                        return true;
-                      }
-                    }
-                  }
-                  return false;
-                });
-
-                callbacks.registerCallback("erase", [this](String const& path) -> bool {
-                  bool erased = m_files.erase(path);
-                  if (erased)
-                    m_filesByExtension[AssetPath::extension(path).toLower()].erase(path);
-                  return erased;
-                });
-
-                // FezzedOne: Lists all already *loaded* asset source file paths. Useful in on-load scripts. Does not list memory asset sources.
-                callbacks.registerCallback("loadedSources", [&, this]() -> StringList {
-                  StringList loadedSources{};
-                  for (auto loadedSource : sources) {
-                    loadedSources.append(loadedSource.first);
-                  }
-                  return loadedSources;
-                });
-
-                // FezzedOne: Returns metadata for a given *loaded* asset source, or `nil`. Memory asset sources will return `nil`.
-                callbacks.registerCallback("sourceMetadata", [&, this](String const& sourcePath) -> Json {
-                  Json metadata = Json();
-                  for (auto loadedSource : sources) {
-                    if (loadedSource.first == sourcePath) {
-                      metadata = loadedSource.second->metadata();
-                      break;
-                    }
-                  }
-                  return metadata;
-                });
-
-                context.setCallbacks("assets", callbacks);
-              }
-              /* End of inlined lambda. */
-
-              for (auto& jPath : *scriptGroup) {
-                if (!jPath.isType(Json::Type::String)) {
-                  Logger::warn("Ignored non-string item '{}' in preprocessor script array", jPath.repr());
-                  continue;
-                }
-                const String path = jPath.toString();
-                ByteArray script;
-                // FezzedOne: Made preprocessor scripts replaceable before they're run.
-                const String frontLoadPath = strf("{}.frontload", path);
-                if (m_files.contains(frontLoadPath)) {
-                  const Json sourceName = m_files.get(frontLoadPath).source->metadata().value("name", "<no name>");
-                  Logger::info("Using replacement '{}' script from '{}'",
-                      frontLoadPath,
-                      sourceName.isType(Json::Type::String) ? sourceName.toString() : sourceName.repr());
-                  script = this->read(frontLoadPath);
-                } else {
-                  script = source->read(path);
-                }
-                context.load(script, path);
-              }
-            } catch (LuaException const& e) {
-              Logger::error("Exception while running {} scripts from asset source '{}': {}", groupName == "onLoad" ? "on-load" : "post-load", sourcePath, e.what());
-            } catch (std::exception const& e) {
-              Logger::error("Exception while loading {} scripts from asset source '{}': {}", groupName == "onLoad" ? "on-load" : "post-load", sourcePath, e.what());
-            }
-            if (!memoryAssets->empty())
-              addSource(strf("{}::{}", sourcePath, groupName), memoryAssetsPtr);
-          }
-        }
-      }
-    }
-    // Kae: Clear any cached files that may have been added by preprocessing scripts, as they may no longer be valid.
-    m_framesSpecifications.clear();
-    m_assetsCache.clear();
-  };
-
   for (auto& sourcePath : m_assetSources) {
     Logger::info("Loading assets from: '{}'", sourcePath);
-    AssetSourcePtr source;
-    if (File::isDirectory(sourcePath))
-      source = std::make_shared<DirectoryAssetSource>(sourcePath, m_settings.pathIgnore);
-    else
-      source = std::make_shared<PackedAssetSource>(sourcePath);
+    AssetSourcePtr source = openSourceUncached(sourcePath);
+    m_openedSources[sourcePath] = source;
+    if (sourceHasPreprocessorScripts(source))
+      m_hasPreprocessorScripts = true;
 
-    addSource(sourcePath, source);
+    indexSourceLayer(sourcePath, source);
     sources.append(make_pair(sourcePath, source));
 
-    runLoadScripts("onLoad", sourcePath, source, sources);
+    runSourceLoadScripts("onLoad", sourcePath, source, sources);
   }
 
   for (auto& pair : sources)
-    runLoadScripts("postLoad", pair.first, pair.second, sources);
+    runSourceLoadScripts("postLoad", pair.first, pair.second, sources);
 
-  Sha256Hasher digest;
-
-  for (auto const& assetPath : m_files.keys().sorted()) {
-    bool digestFile = true;
-    for (auto const& pattern : m_settings.digestIgnore) {
-      if (assetPath.regexMatch(pattern, false, false)) {
-        digestFile = false;
-        break;
-      }
-    }
-
-    auto const& descriptor = m_files.get(assetPath);
-
-    if (digestFile) {
-      digest.push(assetPath);
-      digest.push(DataStreamBuffer::serialize(descriptor.source->open(descriptor.sourceName)->size()));
-      for (auto const& pair : descriptor.patchSources)
-        digest.push(DataStreamBuffer::serialize(pair.second->open(pair.first)->size()));
-    }
-  }
-
-  m_digest = digest.compute();
+  recomputeDigestLocked();
 
   for (auto const& filename : m_files.keys())
     m_filesByExtension[AssetPath::extension(filename).toLower()].add(filename);
@@ -600,14 +360,211 @@ Assets::Assets(Settings settings, StringList assetSources) {
     m_workerThreads.append(Thread::invoke("Assets::workerMain", mem_fn(&Assets::workerMain), this));
 }
 
-Assets::~Assets() {
-  m_stopThreads = true;
+void Assets::runSourceLoadScripts(String const& groupName, String const& sourcePath, AssetSourcePtr const& source, List<pair<String, AssetSourcePtr>> const& sources) {
+  ZoneScopedN("Assets::runSourceLoadScripts");
+  auto metadata = source->metadata();
+  auto scripts = metadata.ptr("scripts");
+  if (!scripts || !scripts->isType(Json::Type::Object))
+    return;
 
+  auto sourceName = metadata.value("name", File::baseName(sourcePath));
+  String sourceNameStr = sourceName.type() == Json::Type::String ? sourceName.toString() : strf("{}", sourceName);
+
+  auto jScriptGroup = scripts->get(groupName, Json());
+  if (!jScriptGroup.isNull() && !jScriptGroup.isType(Json::Type::Array)) {
+    Logger::warn("Ignored non-array \"{}\" value in preprocessor script config for asset source '{}'", groupName, sourceNameStr);
+    return;
+  }
+  if (!jScriptGroup.isType(Json::Type::Array))
+    return;
+
+  auto scriptGroup = scripts->optArray(groupName);
+  if (!scriptGroup)
+    return;
+
+  auto luaEngine = as<LuaEngine>(m_luaEngine);
+  String memoryName = strf("{}::{}", sourceNameStr, groupName);
+  JsonObject memoryMetadata = source->metadata();
+  memoryMetadata.set("name", memoryName);
+  auto memoryAssetsPtr = makeObject<MemoryAssetSource>(memoryName, memoryMetadata);
+  auto memoryAssets = SmugglePtr<MemoryAssetSource>(memoryAssetsPtr);
+  auto sourceHandle = SmugglePtr(source);
+
+  Logger::info("Running {} preprocessing scripts for asset source '{}': {}", groupName == "onLoad" ? "on-load" : "post-load", sourceNameStr, *scriptGroup);
+
+  try {
+    auto context = luaEngine->createContext();
+
+    context.setRequireFunction([this, sourceHandle](LuaContext& ctx, LuaString const& module) {
+      if (!ctx.get("_SBLOADED").is<LuaTable>())
+        ctx.set("_SBLOADED", ctx.createTable());
+      auto t = ctx.get<LuaTable>("_SBLOADED");
+      if (!t.contains(module)) {
+        t.set(module, true);
+        const String path = module.toString();
+        ByteArray script;
+        if (m_files.contains(path)) {
+          script = this->read(path);
+        } else if (auto weakSource = sourceHandle.m_ptr.ptr<std::weak_ptr<AssetSource>>()) {
+          if (auto lockedSource = weakSource->lock())
+            script = lockedSource->read(path);
+          else
+            return;
+        } else {
+          return;
+        }
+        ctx.load(script, path);
+      }
+    });
+
+    if (memoryAssets) {
+      // Reuse global 'assets' methods and augment with mutable preprocessor callbacks.
+      auto globalAssets = luaEngine->getGlobal<LuaValue>("assets");
+      LuaTable localAssets = context.createTable();
+      if (auto baseTable = globalAssets.ptr<LuaTable>()) {
+        baseTable->iterate([&](LuaValue const& k, LuaValue const& v) {
+          if (k.is<LuaString>() && k.get<LuaString>() == "sourceMetadata")
+            return;
+          localAssets.set(k, v);
+        });
+      }
+
+      List<pair<String, SmugglePtr<AssetSource>>> loadedSourceHandles;
+      loadedSourceHandles.reserve(sources.size());
+      for (auto const& loadedSource : sources)
+        loadedSourceHandles.append(make_pair(loadedSource.first, SmugglePtr(loadedSource.second)));
+
+      LuaCallbacks extraCallbacks;
+      extraCallbacks.registerCallback("add", [this, memoryAssets](LuaEngine& engine, String const& path, LuaValue const& data) {
+        if (auto weakMemory = memoryAssets.m_ptr.ptr<std::weak_ptr<MemoryAssetSource>>()) {
+          if (auto assetSourceHandle = weakMemory->lock()) {
+            ByteArray bytes;
+            Image imageCopy;
+            bool isImage = false;
+            if (auto str = engine.luaMaybeTo<String>(data))
+              bytes = ByteArray(str->utf8Ptr(), str->utf8Size());
+            else if (auto image = engine.luaMaybeTo<Image>(data)) {
+              imageCopy = *image;
+              isImage = true;
+            } else if (auto rawBytes = engine.luaMaybeTo<ByteArray>(data)) {
+              bytes = *rawBytes;
+            } else {
+              auto json = engine.luaTo<Json>(data).repr();
+              bytes = ByteArray(json.utf8Ptr(), json.utf8Size());
+            }
+            if (isImage)
+              assetSourceHandle->set(path, imageCopy);
+            else
+              assetSourceHandle->set(path, bytes);
+
+            if (m_files.ptr(path)) {
+              auto& descriptor = m_files[path];
+              descriptor.sourceName = path;
+              descriptor.source = assetSourceHandle;
+            } else {
+              m_files[path] = {path, assetSourceHandle, {}};
+            }
+            m_fileLayers[path].append({path, assetSourceHandle});
+            m_filesByExtension[AssetPath::extension(path).toLower()].insert(path);
+          }
+        }
+      });
+
+      extraCallbacks.registerCallback("patch", [this, memoryAssets](String const& path, String const& patchPath) -> bool {
+        if (auto file = m_files.ptr(path)) {
+          if (auto weakMemory = memoryAssets.m_ptr.ptr<std::weak_ptr<MemoryAssetSource>>()) {
+            if (auto assetSourceHandle = weakMemory->lock()) {
+              if (assetSourceHandle->contains(patchPath)) {
+                file->patchSources.append(make_pair(patchPath, assetSourceHandle));
+                return true;
+              }
+            }
+          }
+          if (auto asset = m_files.ptr(patchPath)) {
+            file->patchSources.append(make_pair(patchPath, asset->source));
+            return true;
+          }
+        }
+        return false;
+      });
+
+      extraCallbacks.registerCallback("erase", [this](String const& path) -> bool {
+        bool erased = m_files.erase(path);
+        if (erased) {
+          m_fileLayers.erase(path);
+          m_filesByExtension[AssetPath::extension(path).toLower()].erase(path);
+        }
+        return erased;
+      });
+
+      extraCallbacks.registerCallback("loadedSources", [loadedSourceHandles]() -> StringList {
+        StringList loadedSources{};
+        for (auto const& loadedSource : loadedSourceHandles) {
+          if (loadedSource.second)
+            loadedSources.append(loadedSource.first);
+        }
+        return loadedSources;
+      });
+
+      extraCallbacks.registerCallback("sourceMetadata", [loadedSourceHandles](String const& sp) -> Json {
+        for (auto const& loadedSource : loadedSourceHandles) {
+          if (loadedSource.first == sp) {
+            if (auto weakSource = loadedSource.second.m_ptr.ptr<std::weak_ptr<AssetSource>>()) {
+              if (auto lockedSource = weakSource->lock())
+                return lockedSource->metadata();
+            }
+            return Json();
+          }
+        }
+        return Json();
+      });
+
+      for (auto const& p : extraCallbacks.callbacks())
+        localAssets.set(p.first, luaEngine->createWrappedFunction(p.second));
+      context.set("assets", localAssets);
+    }
+
+    for (auto const& jPath : *scriptGroup) {
+      if (!jPath.isType(Json::Type::String)) {
+        Logger::warn("Ignored non-string item '{}' in preprocessor script array", jPath.repr());
+        continue;
+      }
+      const String path = jPath.toString();
+      ByteArray script;
+      const String frontLoadPath = strf("{}.frontload", path);
+      if (m_files.contains(frontLoadPath)) {
+        const Json frontSourceName = m_files.get(frontLoadPath).source->metadata().value("name", "<no name>");
+        Logger::info("Using replacement '{}' script from '{}'",
+            frontLoadPath,
+            frontSourceName.isType(Json::Type::String) ? frontSourceName.toString() : frontSourceName.repr());
+        script = this->read(frontLoadPath);
+      } else {
+        script = source->read(path);
+      }
+      context.load(script, path);
+    }
+  } catch (LuaException const& e) {
+    Logger::error("Exception while running {} scripts from asset source '{}': {}", groupName == "onLoad" ? "on-load" : "post-load", sourcePath, e.what());
+  } catch (std::exception const& e) {
+    Logger::error("Exception while loading {} scripts from asset source '{}': {}", groupName == "onLoad" ? "on-load" : "post-load", sourcePath, e.what());
+  }
+  if (!memoryAssetsPtr->empty())
+    indexSourceLayer(strf("{}::{}", sourcePath, groupName), memoryAssetsPtr);
+
+  // Clear any cached files read during preprocessing scripts, as they may no longer be valid.
+  m_framesSpecifications.clear();
+  m_bestFramesFiles.clear();
+  m_assetsCache.clear();
+}
+
+Assets::~Assets() {
   {
-    // Should lock associated mutex to prevent loss of wakeups,
+    // Set m_stopThreads under m_assetsMutex so workerMain cannot miss the wakeup.
     MutexLocker locker(m_assetsMutex);
-    // Notify all worker threads to allow them to stop
+    m_stopThreads = true;
+    m_pauseWorkers = false;
     m_assetsQueued.broadcast();
+    m_assetsDone.broadcast();
   }
 
   // Join them all
@@ -1203,10 +1160,14 @@ shared_ptr<Assets::AssetData> Assets::getAsset(AssetId const& id, bool forcePers
 
 void Assets::workerMain() {
   while (true) {
+    MutexLocker assetsLocker(m_assetsMutex);
     if (m_stopThreads)
       break;
 
-    MutexLocker assetsLocker(m_assetsMutex);
+    if (m_pauseWorkers) {
+      m_assetsQueued.wait(m_assetsMutex);
+      continue;
+    }
 
     AssetId assetId;
     QueuePriority queuePriority = QueuePriority::None;
@@ -1331,14 +1292,52 @@ FramesSpecificationConstPtr Assets::bestFramesSpecification(String const& image)
 }
 
 IODevicePtr Assets::open(String const& path) const {
-  if (auto p = m_files.ptr(path))
-    return p->source->open(p->sourceName);
+  if (auto p = m_files.ptr(path)) {
+    try {
+      return p->source->open(p->sourceName);
+    } catch (IOException const& e) {
+      m_filesystemDirty = true;
+      Logger::warn("Assets: Failed to open '{}' from top source (deleted or changed on disk: {}); falling back to lower layer",
+          path, e.what());
+      if (auto layers = m_fileLayers.ptr(path)) {
+        for (size_t i = layers->size(); i > 0; --i) {
+          auto const& layer = (*layers)[i - 1];
+          if (layer.source == p->source)
+            continue;
+          try {
+            return layer.source->open(layer.sourceName);
+          } catch (IOException const&) {
+          }
+        }
+      }
+      throw AssetException(strf("Asset '{}' is no longer readable on disk", path), e);
+    }
+  }
   throw AssetException(strf("No such asset '{}'", path));
 }
 
 ByteArray Assets::read(String const& path) const {
-  if (auto p = m_files.ptr(path))
-    return p->source->read(p->sourceName);
+  if (auto p = m_files.ptr(path)) {
+    try {
+      return p->source->read(p->sourceName);
+    } catch (IOException const& e) {
+      m_filesystemDirty = true;
+      Logger::warn("Assets: Failed to read '{}' from top source (deleted or changed on disk: {}); falling back to lower layer",
+          path, e.what());
+      if (auto layers = m_fileLayers.ptr(path)) {
+        for (size_t i = layers->size(); i > 0; --i) {
+          auto const& layer = (*layers)[i - 1];
+          if (layer.source == p->source)
+            continue;
+          try {
+            return layer.source->read(layer.sourceName);
+          } catch (IOException const&) {
+          }
+        }
+      }
+      throw AssetException(strf("Asset '{}' is no longer readable on disk", path), e);
+    }
+  }
   throw AssetException(strf("No such asset '{}'", path));
 }
 
@@ -1349,7 +1348,7 @@ ImageConstPtr Assets::readImage(String const& path) const {
       image = memorySource->image(p->sourceName);
     }
     if (!image) {
-      image = make_shared<Image>(Image::readPng(p->source->open(p->sourceName)));
+      image = make_shared<Image>(Image::readPng(open(path)));
     }
 
     // From OpenStarbound: Image patching code.
@@ -1363,7 +1362,14 @@ ImageConstPtr Assets::readImage(String const& path) const {
         auto& patchPath = pair.first;
         auto& patchSource = pair.second;
         auto patchSourceHandle = SmugglePtr(patchSource);
-        auto patchStream = patchSource->read(patchPath);
+        ByteArray patchStream;
+        try {
+          patchStream = patchSource->read(patchPath);
+        } catch (IOException const& e) {
+          m_filesystemDirty = true;
+          Logger::warn("Assets: Skipping unreadable image patch '{}' (deleted or changed on disk: {})", patchPath, e.what());
+          continue;
+        }
         if (patchPath.endsWith(".lua") || patchPath.endsWith(".pluto")) {
           luaLocker.lock();
           // FezzedOne: Added a unique ID to patch script context keys so that each script gets its own Lua context.
@@ -1460,7 +1466,14 @@ Json Assets::readJson(String const& path) const {
       auto& patchPath = pair.first;
       auto& patchSource = pair.second;
       auto patchSourceHandle = SmugglePtr(patchSource);
-      auto patchStream = patchSource->read(patchPath);
+      ByteArray patchStream;
+      try {
+        patchStream = patchSource->read(patchPath);
+      } catch (IOException const& e) {
+        m_filesystemDirty = true;
+        Logger::warn("Assets: Skipping unreadable JSON patch '{}' (deleted or changed on disk: {})", patchPath, e.what());
+        continue;
+      }
       // FezzedOne: Patches that return an invalid result or throw errors are now ignored, allowing the patched asset file to load.
       if (patchPath.endsWith(".lua") || patchPath.endsWith(".pluto")) {
         RecursiveMutexLocker luaLocker(m_luaMutex);

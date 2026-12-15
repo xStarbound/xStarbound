@@ -49,6 +49,17 @@ target_link_libraries(core_tests
 )
 add_test(NAME core_tests WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} COMMAND ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/core_tests)
 
+add_executable(mod_manager_tests
+        granular_mod_hotload_test.cpp
+        mod_profile_and_sync_test.cpp
+)
+target_link_libraries(mod_manager_tests
+        Star::Game
+        GTest::gtest_main
+        GTest::gtest
+)
+add_test(NAME mod_manager_tests COMMAND $<TARGET_FILE:mod_manager_tests>)
+
 add_executable(game_tests
         game_tests_main.cpp
 

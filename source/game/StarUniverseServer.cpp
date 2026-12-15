@@ -135,8 +135,8 @@ UniverseServer::UniverseServer(String const& storageDir, bool isDedicatedServer)
 
   m_storageDirectory = storageDir;
   if (!File::isDirectory(m_storageDirectory)) {
-    Logger::info("UniverseServer: Creating universe storage directory");
-    File::makeDirectory(m_storageDirectory);
+    Logger::info("UniverseServer: Creating universe storage directory '{}'", m_storageDirectory);
+    File::makeDirectoryRecursive(m_storageDirectory);
   }
 
   auto& root = Root::singleton();
@@ -1979,6 +1979,29 @@ void UniverseServer::acceptConnection(UniverseConnection connection, Maybe<HostA
   auto protocolRequest = as<ProtocolRequestPacket>(connection.pullSingle());
   if (!protocolRequest) {
     Logger::warn("UniverseServer: Client connection aborted, expected ProtocolRequestPacket");
+    return;
+  }
+
+  // Handle pre-connect Workshop mod list probe (backward-compatible with vanilla/oSB/older xSB).
+  if (protocolRequest->requestProtocolVersion == xSbModListQueryProtocolVersion) {
+    Uuid serverUuid;
+    {
+      RecursiveMutexLocker uuidLocker(m_mainLock);
+      serverUuid = m_universeSettings->uuid();
+    }
+    auto streamedMods = ServerModSync::buildServerModList(root, serverUuid);
+    auto probeResponse = make_shared<ProtocolResponsePacket>(streamedMods.isValid());
+    probeResponse->setCompressionMode(PacketCompressionMode::Disabled);
+    connection.pushSingle(probeResponse);
+    if (streamedMods) {
+      size_t modCount = streamedMods->mods.size();
+      connection.pushSingle(make_shared<ServerModListPacket>(std::move(*streamedMods)));
+      Logger::info("UniverseServer: Streamed Workshop mod list ({} entries) to {}",
+          modCount, remoteAddress ? toString(*remoteAddress) : "local/p2p");
+    }
+    connection.sendAll(clientWaitLimit);
+    mainLocker.lock();
+    m_deadConnections.append({std::move(connection), Time::monotonicMilliseconds()});
     return;
   }
 

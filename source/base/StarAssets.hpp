@@ -1,6 +1,7 @@
 #ifndef STAR_ASSETS_HPP
 #define STAR_ASSETS_HPP
 
+#include "StarAssetDelta.hpp"
 #include "StarAssetPath.hpp"
 #include "StarAssetSource.hpp"
 #include "StarBiMap.hpp"
@@ -87,6 +88,14 @@ public:
 
     // FezzedOne: The Lua garbage collector step multiplier value.
     float luaGcStepMultiplier;
+
+    // Release .pak and unpacked asset OS file handles between reads so mod files
+    // can be deleted or replaced freely while the game is running (enabled by default on Windows).
+#ifdef STAR_SYSTEM_WINDOWS
+    bool releaseAssetFileHandles = true;
+#else
+    bool releaseAssetFileHandles = false;
+#endif
   };
 
   enum class AssetType {
@@ -186,6 +195,21 @@ public:
 
   // Returns a list of all the asset source paths used by Assets in load order.
   StringList assetSources() const;
+
+  // Granularly updates the active asset source list in load order without
+  // re-opening untouched sources or evicting unrelated cached assets.
+  // When checkFilesystem is true, also validates all open .pak and directory sources
+  // against disk for manually deleted, replaced, or modified files/mods.
+  AssetDelta applySourceDelta(StringList const& newAssetSources, bool checkFilesystem = false);
+
+  // Convenience helpers for adding, removing, or refreshing a single asset source.
+  AssetDelta addAssetSource(String const& sourcePath);
+  AssetDelta removeAssetSource(String const& sourcePath);
+  AssetDelta reloadAssetSource(String const& sourcePath);
+
+  // True if a read encountered a missing/deleted/modified file on disk before reload.
+  bool filesystemDirty() const;
+  void clearFilesystemDirty();
 
   // Returns a list of all the asset patch sources used by an asset.
   StringList assetPatchSources(String const& path) const;
@@ -347,6 +371,23 @@ private: // FezzedOne: These all should be private!
   // Updates time on the given asset (with smearing).
   void freshen(shared_ptr<AssetData> const& asset) const;
 
+  struct AssetFileLayer {
+    String sourceName;
+    AssetSourcePtr source;
+  };
+
+  static Maybe<String> patchTargetForFile(String const& filename);
+  static bool sourceHasPreprocessorScripts(AssetSourcePtr const& source);
+  AssetSourcePtr openSourceUncached(String const& sourcePath) const;
+  void indexSourceLayer(String const& sourcePath, AssetSourcePtr const& source, CaseInsensitiveStringSet* affectedPaths = nullptr);
+  void unindexSourceLayer(String const& sourcePath, AssetSourcePtr const& source, CaseInsensitiveStringSet& affectedPaths);
+  void runSourceLoadScripts(String const& groupName, String const& sourcePath, AssetSourcePtr const& source, List<pair<String, AssetSourcePtr>> const& sources);
+  void rebuildIndexFromCachedSources(StringList const& newAssetSources, AssetDelta& delta, MutexLocker& assetsLocker);
+  void evictCachesForDelta(AssetDelta& delta, bool sourceAdded, HashSet<AssetSourcePtr> const& removedSources);
+  void recomputeDigestLocked();
+  void quiesceWorkers(MutexLocker& locker);
+  void resumeWorkers();
+
   Settings m_settings;
 
   mutable Mutex m_assetsMutex;
@@ -371,6 +412,16 @@ private: // FezzedOne: These all should be private!
   // Maps an asset path to the loaded asset source and vice versa
   BiMap<String, AssetSourcePtr> m_assetSourcePaths;
 
+  // Cache of opened disk/packed AssetSources by path so untouched mods are never re-opened on delta updates.
+  StringMap<AssetSourcePtr> m_openedSources;
+
+  // Ordered stack of base sources per asset path; back() always matches m_files[path].source.
+  CaseInsensitiveStringMap<List<AssetFileLayer>> m_fileLayers;
+
+  // Reverse provenance indexes for O(|mod files|) incremental removal.
+  HashMap<AssetSourcePtr, StringList> m_sourceAddedFiles;
+  HashMap<AssetSourcePtr, List<pair<String, String>>> m_sourceAddedPatches;
+
   // Maps the source asset name to the source containing it
   // FezzedOne: Apparently must be case-insensitive because of Windowsisms in the base assets and mods.
   CaseInsensitiveStringMap<AssetFileDescriptor> m_files;
@@ -381,6 +432,9 @@ private: // FezzedOne: These all should be private!
 
   List<ThreadFunction<void>> m_workerThreads;
   atomic<bool> m_stopThreads;
+  atomic<bool> m_pauseWorkers;
+  mutable atomic<bool> m_filesystemDirty{false};
+  bool m_hasPreprocessorScripts = false;
 };
 
 } // namespace Star

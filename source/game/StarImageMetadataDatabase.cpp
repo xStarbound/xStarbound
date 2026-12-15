@@ -20,6 +20,11 @@ ImageMetadataDatabase::ImageMetadataDatabase() {
 
 Vec2U ImageMetadataDatabase::imageSize(AssetPath const& path) const {
   MutexLocker locker(m_mutex);
+  if (m_reloadTracker->pullTriggered()) {
+    m_regionCache.clear();
+    m_spacesCache.clear();
+    m_sizeCache.clear();
+  }
   auto i = m_sizeCache.find(path);
   if (i != m_sizeCache.end()) {
     i->second.first = Time::monotonicMilliseconds();
@@ -45,6 +50,11 @@ List<Vec2I> ImageMetadataDatabase::imageSpaces(AssetPath const& path, Vec2F posi
   SpacesEntry key = make_tuple(path, Vec2I::round(position), fillLimit, flip);
 
   MutexLocker locker(m_mutex);
+  if (m_reloadTracker->pullTriggered()) {
+    m_regionCache.clear();
+    m_spacesCache.clear();
+    m_sizeCache.clear();
+  }
   auto i = m_spacesCache.find(key);
   if (i != m_spacesCache.end()) {
     i->second.first = Time::monotonicMilliseconds();
@@ -119,6 +129,11 @@ List<Vec2I> ImageMetadataDatabase::imageSpaces(AssetPath const& path, Vec2F posi
 
 RectU ImageMetadataDatabase::nonEmptyRegion(AssetPath const& path) const {
   MutexLocker locker(m_mutex);
+  if (m_reloadTracker->pullTriggered()) {
+    m_regionCache.clear();
+    m_spacesCache.clear();
+    m_sizeCache.clear();
+  }
   auto i = m_regionCache.find(path);
   if (i != m_regionCache.end()) {
     i->second.first = Time::monotonicMilliseconds();

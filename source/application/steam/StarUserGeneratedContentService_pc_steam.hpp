@@ -19,6 +19,10 @@ public:
   StringList subscribedContentIds() const override;
   Maybe<String> contentDownloadDirectory(String const& contentId) const override;
   bool triggerContentDownload() override;
+  bool subscribeContent(String const& contentId) override;
+  bool requestContentDownload(String const& contentId, bool highPriority = true) override;
+  bool isContentInstalled(String const& contentId) const override;
+  Maybe<std::pair<uint64_t, uint64_t>> contentDownloadProgress(String const& contentId) const override;
 
 private:
   STEAM_CALLBACK(SteamUserGeneratedContentService, onDownloadResult, DownloadItemResult_t, m_callbackDownloadResult);

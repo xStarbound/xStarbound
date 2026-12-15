@@ -8,6 +8,31 @@ namespace Star {
 
 STAR_CLASS(File);
 
+// Cross-platform file identity & liveness metadata (Windows, Linux, macOS, FreeBSD).
+struct FileIdentity {
+  bool exists = false;
+  bool isDirectory = false;
+  bool deletePending = false;
+  uint64_t deviceId = 0;
+  uint64_t fileId = 0;
+  uint64_t size = 0;
+  int64_t mtimeNs = 0;
+  uint64_t linkCount = 0;
+
+  bool operator==(FileIdentity const& rhs) const {
+    return exists == rhs.exists
+        && isDirectory == rhs.isDirectory
+        && deletePending == rhs.deletePending
+        && deviceId == rhs.deviceId
+        && fileId == rhs.fileId
+        && size == rhs.size
+        && mtimeNs == rhs.mtimeNs;
+  }
+  bool operator!=(FileIdentity const& rhs) const {
+    return !(*this == rhs);
+  }
+};
+
 // All file methods are thread safe.
 class File : public IODevice {
 public:
@@ -62,6 +87,9 @@ public:
   static bool isFile(String const& path);
   // Is the file a directory?
   static bool isDirectory(String const& path);
+
+  // Non-throwing file identity query (inode/file index, size, mtime, delete-pending state).
+  static FileIdentity fileIdentity(String const& path);
 
   static void remove(String const& filename);
   static void removeDirectoryRecursive(String const& filename);
@@ -128,7 +156,11 @@ public:
 
   String deviceName() const override;
 
+  // Queries identity/liveness of the open OS handle/fd (or path if closed).
+  FileIdentity identity() const;
+
 private:
+  static FileIdentity fidentity(void* file);
   static void* fopen(char const* filename, IOMode mode);
   static void fseek(void* file, StreamOffset offset, IOSeek seek);
   static StreamOffset ftell(void* file);

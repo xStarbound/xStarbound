@@ -83,10 +83,18 @@ RectF TextPainter::determineGlyphSize(String::Char c, TextPositioning const& pos
 }
 
 int TextPainter::glyphWidth(String::Char c) {
+  if (m_reloadTracker->pullTriggered()) {
+    reloadFonts();
+    m_fontTextureGroup.switchFont(m_renderSettings.font);
+  }
   return m_fontTextureGroup.glyphWidth(c, m_fontSize);
 }
 
 int TextPainter::stringWidth(StringView s) {
+  if (m_reloadTracker->pullTriggered()) {
+    reloadFonts();
+    m_fontTextureGroup.switchFont(m_renderSettings.font);
+  }
   if (s.empty())
     return 0;
 
@@ -123,6 +131,10 @@ int TextPainter::stringWidth(StringView s) {
 
 // Kae: Updated text wrapping. Should fix unclosed `^`s not letting text wrap.
 bool TextPainter::processWrapText(StringView text, unsigned* wrapWidth, WrapTextCallback textFunc) {
+  if (m_reloadTracker->pullTriggered()) {
+    reloadFonts();
+    m_fontTextureGroup.switchFont(m_renderSettings.font);
+  }
   std::string const AllEsc = strf("{:c}{:c}", Text::CmdEsc, Text::StartEsc);
   std::string const AllEscEnd = strf("{:c}{:c}{:c}", Text::CmdEsc, Text::StartEsc, Text::EndEsc);
 

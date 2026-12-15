@@ -6,6 +6,8 @@ add_library(star_application STATIC
         StarApplication.cpp
         StarApplication.hpp
         StarApplicationController.hpp
+        StarDesktopService_sdl.cpp
+        StarDesktopService_sdl.hpp
         StarMainApplication.hpp
         StarMainApplication_sdl.cpp
         StarP2PNetworkingService_pc.cpp

@@ -77,6 +77,61 @@ bool File::isDirectory(String const& path) {
   return attribs & FILE_ATTRIBUTE_DIRECTORY;
 }
 
+FileIdentity File::fidentity(void* file) {
+  FileIdentity id;
+  HANDLE handle = (HANDLE)file;
+  if (!handle || handle == INVALID_HANDLE_VALUE)
+    return id;
+
+  BY_HANDLE_FILE_INFORMATION info = {};
+  if (!GetFileInformationByHandle(handle, &info))
+    return id;
+
+  id.exists = true;
+  id.isDirectory = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+  id.deviceId = static_cast<uint64_t>(info.dwVolumeSerialNumber);
+  id.fileId = (static_cast<uint64_t>(info.nFileIndexHigh) << 32) | static_cast<uint64_t>(info.nFileIndexLow);
+  id.size = (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | static_cast<uint64_t>(info.nFileSizeLow);
+  uint64_t ftTicks = (static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32)
+      | static_cast<uint64_t>(info.ftLastWriteTime.dwLowDateTime);
+  id.mtimeNs = static_cast<int64_t>(ftTicks);
+  id.linkCount = static_cast<uint64_t>(info.nNumberOfLinks);
+  id.deletePending = (info.nNumberOfLinks == 0);
+
+#if defined(_WIN32_WINNT) && (_WIN32_WINNT >= 0x0600)
+  FILE_STANDARD_INFO stdInfo = {};
+  if (GetFileInformationByHandleEx(handle, FileStandardInfo, &stdInfo, sizeof(stdInfo))) {
+    if (stdInfo.DeletePending) {
+      id.deletePending = true;
+      id.exists = false;
+    }
+  }
+#endif
+
+  return id;
+}
+
+FileIdentity File::fileIdentity(String const& path) {
+  FileIdentity id;
+  HANDLE handle = CreateFileW(stringToUtf16(path).get(),
+      FILE_READ_ATTRIBUTES,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      NULL,
+      OPEN_EXISTING,
+      FILE_FLAG_BACKUP_SEMANTICS,
+      NULL);
+  if (handle == INVALID_HANDLE_VALUE) {
+    DWORD err = GetLastError();
+    if (err == ERROR_ACCESS_DENIED)
+      id.deletePending = true;
+    return id;
+  }
+
+  id = fidentity((void*)handle);
+  CloseHandle(handle);
+  return id;
+}
+
 String File::fullPath(const String& path) {
   WCHAR buffer[MAX_PATH];
 

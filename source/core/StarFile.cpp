@@ -243,4 +243,12 @@ String File::deviceName() const {
     return m_filename;
 }
 
+FileIdentity File::identity() const {
+  if (m_file)
+    return fidentity(m_file);
+  if (!m_filename.empty())
+    return fileIdentity(m_filename);
+  return {};
+}
+
 }

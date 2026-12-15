@@ -22,6 +22,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
   m_builtinCommands = {
       {"reload", bind(&ClientCommandProcessor::reload, this)},
       {"hotreload", bind(&ClientCommandProcessor::hotReload, this)},
+      {"modreload", bind(&ClientCommandProcessor::modReload, this, _1)},
       {"whoami", bind(&ClientCommandProcessor::whoami, this)},
       {"gravity", bind(&ClientCommandProcessor::gravity, this)},
       {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
@@ -146,6 +147,21 @@ String ClientCommandProcessor::reload() {
 String ClientCommandProcessor::hotReload() {
   Root::singleton().hotReload();
   return "Hot-reloaded client assets";
+}
+
+String ClientCommandProcessor::modReload(String const& argumentsString) {
+  auto& root = Root::singleton();
+  String trimmed = argumentsString.trim();
+  if (trimmed.empty())
+    return "Pass a mod path to /modreload <path> to hot-reload a single mod, or return to the Title Screen to enable/disable mods safely.";
+
+  auto res = root.reloadSingleAssetSource(trimmed);
+  if (res.assetDelta.empty())
+    return "No mod asset changes detected.";
+  return strf("Granular mod reload: {} files, {} DB(s) reset in {:.1f} ms.",
+      res.assetDelta.affectedPaths.size(),
+      res.resetDatabaseCount,
+      res.totalElapsedMs);
 }
 
 String ClientCommandProcessor::whoami() {

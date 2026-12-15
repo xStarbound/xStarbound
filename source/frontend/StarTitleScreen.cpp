@@ -4,6 +4,7 @@
 #include "StarCelestialDatabase.hpp"
 #include "StarCharCreation.hpp"
 #include "StarCharSelection.hpp"
+#include "StarConfirmationDialog.hpp"
 #include "StarEncode.hpp"
 #include "StarEnvironmentPainter.hpp"
 #include "StarGuiContext.hpp"
@@ -11,22 +12,50 @@
 #include "StarJsonExtra.hpp"
 #include "StarLabelWidget.hpp"
 #include "StarListWidget.hpp"
+#include "StarModProfilesMenu.hpp"
 #include "StarModsMenu.hpp"
 #include "StarOptionsMenu.hpp"
 #include "StarPaneManager.hpp"
 #include "StarPlayer.hpp"
 #include "StarRoot.hpp"
+#include "StarSteamWorkshopClient.hpp"
 #include "StarTextBoxWidget.hpp"
 
 namespace Star {
 
-TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer)
-    : m_playerStorage(playerStorage), m_skipMultiPlayerConnection(false), m_mixer(mixer) {
+TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer,
+    ModProfileManagerPtr modProfileManager, SaveSwapCallback onSaveSwap)
+    : m_playerStorage(playerStorage),
+      m_modProfileManager(std::move(modProfileManager)),
+      m_onSaveSwap(std::move(onSaveSwap)),
+      m_skipMultiPlayerConnection(false),
+      m_mixer(mixer) {
   m_titleState = TitleState::Quit;
 
   auto assets = Root::singleton().assets();
 
   m_guiContext = GuiContext::singletonPtr();
+
+  initBackdropAndMusic();
+
+  initMainMenu();
+  initCharSelectionMenu();
+  initCharCreationMenu();
+  initMultiPlayerMenu();
+  initOptionsMenu();
+  initModsMenu();
+  initModProfilesMenu();
+
+  Root::singleton().registerReloadListener(m_reloadListener = make_shared<CallbackListener>([this]() {
+    m_needsAssetsReload = true;
+  }));
+
+  resetModWatcher();
+  resetState();
+}
+
+void TitleScreen::initBackdropAndMusic() {
+  auto assets = Root::singleton().assets();
 
   m_celestialDatabase = make_shared<CelestialMasterDatabase>();
   auto randomWorld = m_celestialDatabase->findRandomWorld(10, 50, [this](CelestialCoordinate const& coordinate) {
@@ -41,6 +70,41 @@ TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer)
   m_skyBackdrop = make_shared<Sky>(skyParameters, true);
 
   m_musicTrack = make_shared<AmbientNoisesDescription>(assets->json("/interface/windowconfig/title.config:music").toObject(), "/");
+}
+
+void TitleScreen::reloadFromAssets() {
+  Logger::info("TitleScreen: Rebuilding title screen panes and backdrop after asset reload");
+
+  TitleState prevState = m_titleState;
+  bool prevSkipConnect = m_skipMultiPlayerConnection;
+  String savedAddress = m_connectionAddress;
+  String savedPort = m_connectionPort;
+  String savedAccount = m_account;
+  String savedPassword = m_password;
+  String savedModsStatus;
+  if (auto modsMenu = m_paneManager.maybeRegisteredPane<ModsMenu>("modsMenu"))
+    savedModsStatus = modsMenu->statusText();
+
+  // Suppress dismiss callbacks while tearing down stale panes.
+  m_titleState = TitleState::Quit;
+  m_paneManager.deregisterAllPanes();
+  m_rightAnchoredButtons.clear();
+  m_centerAnchoredButtons.clear();
+  m_mainAppPlayer.reset();
+  m_serverModWarningDialog.reset();
+
+  m_musicTrackManager.cancelAll();
+  m_currentMusicTrack.reset();
+
+  if (m_playerStorage)
+    m_playerStorage->reload();
+  if (m_guiContext)
+    m_guiContext->refreshKeybindings();
+
+  m_cursor = InterfaceCursor();
+  if (m_renderer)
+    m_environmentPainter = make_shared<EnvironmentPainter>(m_renderer);
+  initBackdropAndMusic();
 
   initMainMenu();
   initCharSelectionMenu();
@@ -48,8 +112,26 @@ TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer)
   initMultiPlayerMenu();
   initOptionsMenu();
   initModsMenu();
+  initModProfilesMenu();
 
-  resetState();
+  if (m_multiPlayerMenu) {
+    setMultiPlayerAddress(savedAddress);
+    setMultiPlayerPort(savedPort);
+    setMultiPlayerAccount(savedAccount);
+    setMultiPlayerPassword(savedPassword);
+  }
+
+  m_skipMultiPlayerConnection = prevSkipConnect;
+  TitleState targetState = (prevState == TitleState::Quit) ? TitleState::Main : prevState;
+  m_titleState = TitleState::Quit;
+  switchState(targetState);
+
+  if (!savedModsStatus.empty()) {
+    if (auto modsMenu = m_paneManager.maybeRegisteredPane<ModsMenu>("modsMenu"))
+      modsMenu->setStatus(savedModsStatus);
+  }
+
+  resetModWatcher();
 }
 
 void TitleScreen::renderInit(RendererPtr renderer) {
@@ -98,14 +180,35 @@ void TitleScreen::render() {
   m_renderer->flush();
 
   m_paneManager.render();
+  if (m_modsChangedOnDisk && !finishedState())
+    renderModChangedBanner();
   renderCursor();
 
   m_renderer->flush();
 }
 
 bool TitleScreen::handleInputEvent(InputEvent const& event) {
-  if (auto mouseMove = event.ptr<MouseMoveEvent>())
+  if (auto mouseMove = event.ptr<MouseMoveEvent>()) {
     m_cursorScreenPos = mouseMove->mousePosition;
+    if (m_modsChangedOnDisk && !finishedState()) {
+      auto ifacePos = Vec2F(m_cursorScreenPos) / interfaceScale();
+      m_modChangedBannerHovered = modChangedBannerRect().contains(ifacePos);
+    } else {
+      m_modChangedBannerHovered = false;
+    }
+  }
+
+  if (m_modsChangedOnDisk && !finishedState()) {
+    if (auto mouseDown = event.ptr<MouseButtonDownEvent>()) {
+      if (mouseDown->mouseButton == MouseButton::Left) {
+        auto ifacePos = Vec2F(mouseDown->mousePosition) / interfaceScale();
+        if (modChangedBannerRect().contains(ifacePos)) {
+          reloadModsFromDisk();
+          return true;
+        }
+      }
+    }
+  }
 
   if (event.is<KeyDownEvent>()) {
     if (GuiContext::singleton().actions(event).contains(InterfaceAction::TitleBack)) {
@@ -118,6 +221,29 @@ bool TitleScreen::handleInputEvent(InputEvent const& event) {
 }
 
 void TitleScreen::update(float dt) {
+  if (m_needsAssetsReload) {
+    m_needsAssetsReload = false;
+    reloadFromAssets();
+  }
+
+  if (!finishedState()) {
+    m_modWatchPollAccum += dt;
+    if (m_modWatchPollAccum >= 0.5f) {
+      m_modWatchPollAccum = 0.0f;
+      bool dirtyNow = m_modWatcher.poll();
+      if (!dirtyNow) {
+        if (auto assets = Root::singleton().assets())
+          dirtyNow = assets->filesystemDirty();
+      }
+      if (dirtyNow && !m_modsChangedOnDisk) {
+        m_modsChangedOnDisk = true;
+        Logger::info("TitleScreen: Detected mod file changes on disk");
+        if (auto modsMenu = m_paneManager.maybeRegisteredPane<ModsMenu>("modsMenu"))
+          modsMenu->notifyFilesystemDirty();
+      }
+    }
+  }
+
   m_cursor.update(dt);
 
   for (auto p : m_rightAnchoredButtons)
@@ -168,7 +294,44 @@ void TitleScreen::resetState() {
 
 void TitleScreen::goToMultiPlayerSelectCharacter(bool skipConnection) {
   m_skipMultiPlayerConnection = skipConnection;
+  refreshCharacterSelection();
   switchState(TitleState::MultiPlayerSelectCharacter);
+}
+
+void TitleScreen::goToMultiPlayerConnect() {
+  m_skipMultiPlayerConnection = false;
+  switchState(TitleState::MultiPlayerConnect);
+}
+
+void TitleScreen::goToMultiPlayerPrepare(bool skipConnection) {
+  m_skipMultiPlayerConnection = skipConnection;
+  switchState(TitleState::MultiPlayerPrepare);
+}
+
+void TitleScreen::refreshCharacterSelection() {
+  m_mainAppPlayer.reset();
+  if (auto pane = m_paneManager.registeredPane<CharSelectionPane>("charSelectionMenu"))
+    pane->updateCharacterPlates();
+}
+
+void TitleScreen::displayServerModWarning(String const& message, std::function<void()> onAccept, std::function<void()> onCancel) {
+  m_serverModWarningDialog = make_shared<ConfirmationDialog>();
+  m_serverModWarningDialog->displayConfirmation(
+      JsonObject{
+          {"title", "Unknown Server Mods"},
+          {"subtitle", "Security Warning"},
+          {"message", message},
+          {"okCaption", "Trust & Sync"},
+          {"cancelCaption", "Cancel"}},
+      [onAccept](Widget*) {
+        if (onAccept)
+          onAccept();
+      },
+      [onCancel](Widget*) {
+        if (onCancel)
+          onCancel();
+      });
+  m_paneManager.displayPane(PaneLayer::ModalWindow, m_serverModWarningDialog);
 }
 
 void TitleScreen::stopMusic() {
@@ -224,14 +387,18 @@ void TitleScreen::initMainMenu() {
 
   StringMap<WidgetCallbackFunc> buttonCallbacks;
   buttonCallbacks["singleplayer"] = [=](Widget*) { switchState(TitleState::SinglePlayerSelectCharacter); };
-  buttonCallbacks["multiplayer"] = [=](Widget*) { switchState(TitleState::MultiPlayerSelectCharacter); };
+  buttonCallbacks["multiplayer"] = [=](Widget*) { switchState(TitleState::MultiPlayerConnect); };
   buttonCallbacks["options"] = [=](Widget*) { switchState(TitleState::Options); };
   buttonCallbacks["quit"] = [=](Widget*) { switchState(TitleState::Quit); };
   buttonCallbacks["back"] = [=](Widget*) { back(); };
   buttonCallbacks["mods"] = [=](Widget*) { switchState(TitleState::Mods); };
+  buttonCallbacks["saves"] = [=](Widget*) { switchState(TitleState::Saves); };
+  buttonCallbacks["workshop"] = [=](Widget*) { openWorkshop(); };
 
   for (auto buttonConfig : assets->json("/interface/windowconfig/title.config:mainMenuButtons").toArray()) {
     String key = buttonConfig.getString("key");
+    if (!buttonCallbacks.contains(key))
+      continue;
     String image = buttonConfig.getString("button");
     String imageHover = buttonConfig.getString("hover");
     String anchor = buttonConfig.optString("anchor").value("left");
@@ -289,10 +456,7 @@ void TitleScreen::initCharSelectionMenu() {
       if (m_titleState == TitleState::SinglePlayerSelectCharacter) {
         switchState(TitleState::StartSinglePlayer);
         } else if (m_titleState == TitleState::MultiPlayerSelectCharacter) {
-          if (m_skipMultiPlayerConnection)
-            switchState(TitleState::StartMultiPlayer);
-          else
-            switchState(TitleState::MultiPlayerConnect);
+          switchState(TitleState::StartMultiPlayer);
         } }, [=](Uuid playerUuid) {
       auto deleteDialog = m_paneManager.registeredPane("deleteDialog");
       deleteDialog->fetchChild<ButtonWidget>("delete")->setCallback([=](Widget*) {
@@ -437,7 +601,7 @@ void TitleScreen::initMultiPlayerMenu() {
   });
 
   readerConnect.registerCallback("connect", [=](Widget*) {
-    switchState(TitleState::StartMultiPlayer);
+    switchState(TitleState::MultiPlayerPrepare);
   });
   readerConnect.construct(assets->json("/interface/windowconfig/multiplayer.config"), m_multiPlayerMenu.get());
 
@@ -458,13 +622,121 @@ void TitleScreen::initOptionsMenu() {
 }
 
 void TitleScreen::initModsMenu() {
-  auto modsMenu = makeObject<ModsMenu>();
+  auto modsMenu = makeObject<ModsMenu>(&m_paneManager, m_modProfileManager, m_onSaveSwap);
   modsMenu->setAnchor(PaneAnchor::Center);
   modsMenu->lockPosition();
 
   m_paneManager.registerPane("modsMenu", PaneLayer::Hud, modsMenu, [this](PanePtr const&) {
     back();
   });
+}
+
+void TitleScreen::initModProfilesMenu() {
+  if (!m_modProfileManager)
+    return;
+
+  auto profilesMenu = makeObject<ModProfilesMenu>(
+      m_modProfileManager,
+      [this](ModProfile const&, SaveDirectories const& saveDirs) {
+        if (m_onSaveSwap)
+          m_onSaveSwap(saveDirs);
+      });
+  profilesMenu->setAnchor(PaneAnchor::Center);
+  profilesMenu->lockPosition();
+
+  m_paneManager.registerPane("modProfilesMenu", PaneLayer::Hud, profilesMenu, [this](PanePtr const&) {
+    back();
+  });
+}
+
+void TitleScreen::openWorkshop() {
+  try {
+    auto desktopService = m_guiContext->applicationController()->desktopService();
+    if (!desktopService) {
+      Logger::warn("TitleScreen: DesktopService unavailable; cannot open Steam Workshop");
+      return;
+    }
+    String url = SteamWorkshopClient::workshopHomeUrl();
+    auto assets = Root::singleton().assets();
+    if (assets->assetExists("/interface/modsmenu/modsmenu.config")) {
+      auto cfg = assets->json("/interface/modsmenu/modsmenu.config");
+      if (auto webLink = cfg.optString("workshopWebLink"); webLink && !webLink->empty())
+        url = *webLink;
+      else if (auto wsLink = cfg.optString("workshopLink"); wsLink && !wsLink->empty())
+        url = *wsLink;
+    }
+    desktopService->openUrl(url);
+  } catch (std::exception const& e) {
+    Logger::warn("TitleScreen: Failed to open Steam Workshop: {}", e.what());
+  }
+}
+
+void TitleScreen::resetModWatcher() {
+  auto& root = Root::singleton();
+  StringList roots = root.configuredAssetDirectories();
+  roots.appendAll(root.modDirectories());
+  StringList activeSources;
+  if (auto assets = root.assets())
+    activeSources = assets->assetSources();
+  m_modWatcher.reset(roots, activeSources);
+  m_modsChangedOnDisk = false;
+  m_modChangedBannerHovered = false;
+  m_modWatchPollAccum = 0.0f;
+}
+
+void TitleScreen::reloadModsFromDisk() {
+  try {
+    auto& root = Root::singleton();
+    auto res = root.reloadModsFromFilesystem();
+
+    if (m_modProfileManager && m_onSaveSwap) {
+      auto updatedMods = m_modProfileManager->discoverMods(
+          root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
+      auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(updatedMods);
+      Maybe<String> activeCustomSlot;
+      if (auto activeProfile = m_modProfileManager->profileById(m_modProfileManager->activeProfileId())) {
+        if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
+          activeCustomSlot = activeProfile->customSaveSlot;
+      }
+      auto dirs = m_modProfileManager->resolveSaveDirectories(activeNonLocal, activeCustomSlot);
+      m_onSaveSwap(dirs);
+    }
+
+    if (res.assetDelta.empty()) {
+      if (auto modsMenu = m_paneManager.maybeRegisteredPane<ModsMenu>("modsMenu"))
+        modsMenu->refreshModList();
+    }
+    resetModWatcher();
+  } catch (std::exception const& e) {
+    Logger::error("TitleScreen: Failed to reload mods from disk: {}", e.what());
+  }
+}
+
+RectF TitleScreen::modChangedBannerRect() const {
+  Vec2F winIface = Vec2F(m_guiContext->windowSize()) / interfaceScale();
+  float const bannerW = 198.0f;
+  float const bannerH = 18.0f;
+  float const margin = 8.0f;
+  return RectF::withSize(Vec2F(winIface[0] - bannerW - margin, winIface[1] - bannerH - margin), Vec2F(bannerW, bannerH));
+}
+
+void TitleScreen::renderModChangedBanner() {
+  RectF rect = modChangedBannerRect();
+  Vec4B borderColor = m_modChangedBannerHovered ? Vec4B(255, 224, 112, 245) : Vec4B(220, 170, 56, 230);
+  Vec4B fillColor = m_modChangedBannerHovered ? Vec4B(48, 42, 24, 235) : Vec4B(28, 26, 22, 220);
+
+  m_guiContext->drawInterfaceQuad(rect, borderColor);
+  m_guiContext->drawInterfaceQuad(RectF(rect.min() + Vec2F(1.0f, 1.0f), rect.max() - Vec2F(1.0f, 1.0f)), fillColor);
+
+  m_guiContext->setDefaultFont();
+  m_guiContext->setFontSize(7);
+  m_guiContext->setFontMode(FontMode::Shadow);
+  m_guiContext->setFontColor(m_modChangedBannerHovered ? Vec4B(255, 246, 178, 255) : Vec4B(255, 218, 96, 255));
+  m_guiContext->renderInterfaceText(
+      "Mods changed on disk - Click to Reload",
+      TextPositioning(rect.center() + Vec2F(0.0f, 0.5f), HorizontalAnchor::HMidAnchor, VerticalAnchor::VMidAnchor));
+  m_guiContext->setFontMode(FontMode::Normal);
+  m_renderer->flush();
 }
 
 void TitleScreen::switchState(TitleState titleState) {
@@ -476,7 +748,7 @@ void TitleScreen::switchState(TitleState titleState) {
 
   // Clear the 'skip multi player connection' flag if we leave the multi player
   // menus
-  if (m_titleState < TitleState::MultiPlayerSelectCharacter || m_titleState > TitleState::MultiPlayerConnect)
+  if (m_titleState < TitleState::MultiPlayerConnect || m_titleState > TitleState::MultiPlayerCreateCharacter)
     m_skipMultiPlayerConnection = false;
 
   if (titleState == TitleState::Main) {
@@ -489,6 +761,9 @@ void TitleScreen::switchState(TitleState titleState) {
     }
     if (titleState == TitleState::Mods) {
       m_paneManager.displayRegisteredPane("modsMenu");
+    } else if (titleState == TitleState::Saves) {
+      if (m_paneManager.registeredPane("modProfilesMenu"))
+        m_paneManager.displayRegisteredPane("modProfilesMenu");
     } else if (titleState == TitleState::SinglePlayerSelectCharacter) {
       m_paneManager.displayRegisteredPane("charSelectionMenu");
     } else if (titleState == TitleState::SinglePlayerCreateCharacter) {
@@ -497,11 +772,13 @@ void TitleScreen::switchState(TitleState titleState) {
       m_paneManager.displayRegisteredPane("charSelectionMenu");
     } else if (titleState == TitleState::MultiPlayerCreateCharacter) {
       m_paneManager.displayRegisteredPane("charCreationMenu");
-    } else if (titleState == TitleState::MultiPlayerConnect) {
+    } else if (titleState == TitleState::MultiPlayerConnect || titleState == TitleState::MultiPlayerPrepare) {
       m_paneManager.displayRegisteredPane("multiplayerMenu");
       m_paneManager.displayRegisteredPane("serverList");
-      if (auto addressWidget = m_multiPlayerMenu->fetchChild("address"))
-        addressWidget->focus();
+      if (titleState == TitleState::MultiPlayerConnect) {
+        if (auto addressWidget = m_multiPlayerMenu->fetchChild("address"))
+          addressWidget->focus();
+      }
     }
   }
 
@@ -514,15 +791,19 @@ void TitleScreen::back() {
     switchState(TitleState::Main);
   else if (m_titleState == TitleState::Mods)
     switchState(TitleState::Main);
+  else if (m_titleState == TitleState::Saves)
+    switchState(TitleState::Main);
   else if (m_titleState == TitleState::SinglePlayerSelectCharacter)
     switchState(TitleState::Main);
   else if (m_titleState == TitleState::SinglePlayerCreateCharacter)
     switchState(TitleState::SinglePlayerSelectCharacter);
-  else if (m_titleState == TitleState::MultiPlayerSelectCharacter)
-    switchState(TitleState::Main);
-  else if (m_titleState == TitleState::MultiPlayerCreateCharacter)
-    switchState(TitleState::MultiPlayerSelectCharacter);
   else if (m_titleState == TitleState::MultiPlayerConnect)
+    switchState(TitleState::Main);
+  else if (m_titleState == TitleState::MultiPlayerPrepare)
+    switchState(m_skipMultiPlayerConnection ? TitleState::Main : TitleState::MultiPlayerConnect);
+  else if (m_titleState == TitleState::MultiPlayerSelectCharacter)
+    switchState(m_skipMultiPlayerConnection ? TitleState::Main : TitleState::MultiPlayerConnect);
+  else if (m_titleState == TitleState::MultiPlayerCreateCharacter)
     switchState(TitleState::MultiPlayerSelectCharacter);
 }
 

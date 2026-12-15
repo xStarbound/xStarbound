@@ -57,6 +57,8 @@ add_library(star_frontend STATIC
         StarMainMixer.hpp
         StarMerchantInterface.cpp
         StarMerchantInterface.hpp
+        StarModProfilesMenu.cpp
+        StarModProfilesMenu.hpp
         StarModsMenu.cpp
         StarModsMenu.hpp
         StarNameplatePainter.cpp

@@ -37,7 +37,11 @@ void FontTextureGroup::addFont(FontPtr const& font, String const& name, bool isD
 
 void FontTextureGroup::clearFonts() {
   m_fonts.clear();
-  m_font = m_defaultFont;
+  m_glyphs.clear();
+  m_defaultFont.reset();
+  m_fallbackFont.reset();
+  m_font.reset();
+  m_fontName.clear();
 }
 
 const FontTextureGroup::GlyphTexture& FontTextureGroup::glyphTexture(String::Char c, unsigned size, Directives const* processingDirectives) {

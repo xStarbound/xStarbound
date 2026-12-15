@@ -1,4 +1,5 @@
 #include "StarClientApplication.hpp"
+#include "StarSteamWorkshopClient.hpp"
 #include "StarAssets.hpp"
 #include "StarConfiguration.hpp"
 #include "StarCurve25519.hpp"
@@ -155,6 +156,10 @@ void ClientApplication::startup(StringList const& cmdLineArgs) {
   // FezzedOne: Skip loading Steam Workshop mods if `-noworkshop` is passed.
   if (options.switches.contains("noworkshop"))
     m_skipWorkshop = true;
+
+  // Apply persisted boot mod list BEFORE Root::assets() is first constructed so
+  // disabled mods are never loaded at startup.
+  initBootModSelection();
 
   Logger::info("xClient v{} [Starbound v{}] ({}) // Source ID: {} // Protocol: {}", xSbVersionString, StarVersionString, StarArchitectureString, StarSourceIdentifierString, StarProtocolVersion);
 }
@@ -424,6 +429,11 @@ void ClientApplication::update() {
 
       p2pNetworkingService->update();
     }
+  }
+
+  if (m_errorScreenReloadPending && m_errorScreen && m_errorScreen->accepted()) {
+    m_errorScreenReloadPending = false;
+    m_errorScreen = makeObject<ErrorScreen>();
   }
 
   if (!m_errorScreen->accepted())
@@ -793,6 +803,7 @@ void ClientApplication::renderReload() {
   m_forceStaticCacheRebuild = true;
   loadEffectConfig("interface");
   applySavedShaderParameters();
+  m_errorScreenReloadPending = true;
 }
 
 void ClientApplication::reloadShaders() {
@@ -894,7 +905,8 @@ void ClientApplication::changeState(MainAppState newState) {
       m_statistics->writeStatistics();
       m_statistics.reset();
     }
-    m_statistics = make_shared<Statistics>(m_root->toStoragePath("player"), appController()->statisticsService());
+    String playerDir = m_activePlayerStorageDir.empty() ? m_root->toStoragePath("player") : m_activePlayerStorageDir;
+    m_statistics = make_shared<Statistics>(playerDir, appController()->statisticsService());
     // FezzedOne: Might be causing some memory ballooning.
     // {
     //   m_universeClient.reset();
@@ -931,8 +943,10 @@ void ClientApplication::changeState(MainAppState newState) {
 
     m_cinematicOverlay->stop();
 
-    m_playerStorage = make_shared<PlayerStorage>(m_root->toStoragePath("player"));
-    m_statistics = make_shared<Statistics>(m_root->toStoragePath("player"), appController()->statisticsService());
+    initModProfileManager();
+
+    m_playerStorage = make_shared<PlayerStorage>(m_activePlayerStorageDir);
+    m_statistics = make_shared<Statistics>(m_activePlayerStorageDir, appController()->statisticsService());
     m_universeClient = make_shared<UniverseClient>(m_playerStorage, m_statistics);
 
     m_universeClient->setLuaCallbacks("input", LuaBindings::makeInputCallbacks());
@@ -962,7 +976,11 @@ void ClientApplication::changeState(MainAppState newState) {
     };
 
     m_mainMixer->setUniverseClient(m_universeClient);
-    m_titleScreen = make_shared<TitleScreen>(m_playerStorage, m_mainMixer->mixer());
+    m_titleScreen = make_shared<TitleScreen>(
+        m_playerStorage,
+        m_mainMixer->mixer(),
+        m_modProfileManager,
+        [this](SaveDirectories const& dirs) { switchSaveProfile(dirs); });
     if (auto renderer = Application::renderer())
       m_titleScreen->renderInit(renderer);
   }
@@ -976,9 +994,9 @@ void ClientApplication::changeState(MainAppState newState) {
                                              toString(address->address()));
         m_titleScreen->setMultiPlayerPort(toString(address->port()));
         m_titleScreen->setMultiPlayerAccount(configuration->getPath("title.multiPlayerAccount").toString());
-        m_titleScreen->goToMultiPlayerSelectCharacter(false);
+        m_titleScreen->goToMultiPlayerConnect();
       } else {
-        m_titleScreen->goToMultiPlayerSelectCharacter(true);
+        m_titleScreen->goToMultiPlayerPrepare(true);
       }
     } else {
       m_titleScreen->setMultiPlayerAddress(configuration->getPath("title.multiPlayerAddress").toString());
@@ -1068,7 +1086,8 @@ void ClientApplication::changeState(MainAppState newState) {
     } else {
       if (!m_universeServer) {
         try {
-          m_universeServer = makeObject<UniverseServer>(m_root->toStoragePath("universe"));
+          String universeDir = m_activeUniverseStorageDir.empty() ? m_root->toStoragePath("universe") : m_activeUniverseStorageDir;
+          m_universeServer = makeObject<UniverseServer>(universeDir);
           m_universeServer->start();
         } catch (StarException const& e) {
           setError("Unable to start local server", e);
@@ -1122,9 +1141,107 @@ void ClientApplication::updateMods(float dt) {
   m_cinematicOverlay->update(dt);
   auto ugcService = appController()->userGeneratedContentService();
   if (ugcService && !m_skipWorkshop) {
+    // When the user has a saved mod list or active profile, boot with that exact mod list
+    // instead of auto-enabling/downloading every Steam Workshop subscription.
+    if (m_modProfileManager && m_modProfileManager->hasBootModSelection()) {
+      StringSet alreadyConfiguredWorkshopIds;
+      for (auto const& dir : m_root->configuredAssetDirectories()) {
+        if (auto wid = SteamWorkshopClient::extractWorkshopIdFromPath(dir))
+          alreadyConfiguredWorkshopIds.add(*wid);
+      }
+      auto configuredMods = m_modProfileManager->discoverMods(
+          m_root->configuredAssetDirectories(), {}, {}, false);
+      for (auto const& mod : configuredMods) {
+        if (mod.workshopId && !mod.workshopId->empty())
+          alreadyConfiguredWorkshopIds.add(*mod.workshopId);
+      }
+
+      StringSet desiredWorkshopIds = m_modProfileManager->bootEnabledWorkshopIds();
+      bool allNeededReady = true;
+      for (auto const& wid : desiredWorkshopIds) {
+        if (alreadyConfiguredWorkshopIds.contains(wid))
+          continue;
+        if (!ugcService->isContentInstalled(wid)) {
+          if (!m_bootWorkshopDownloadRequested.contains(wid)) {
+            m_bootWorkshopDownloadRequested.add(wid);
+            if (m_bootWorkshopDownloadStart == 0.0)
+              m_bootWorkshopDownloadStart = Time::monotonicTime();
+            if (ugcService->requestContentDownload(wid, true))
+              allNeededReady = false;
+          } else if (Time::monotonicTime() - m_bootWorkshopDownloadStart < 30.0) {
+            allNeededReady = false;
+          } else {
+            Logger::warn("ClientApplication: Timed out waiting for boot Workshop mod '{}'; continuing without it", wid);
+          }
+        }
+      }
+      if (!allNeededReady)
+        return;
+
+      StringSet candidateWorkshopIds = StringSet::from(ugcService->subscribedContentIds());
+      for (auto const& wid : desiredWorkshopIds)
+        candidateWorkshopIds.add(wid);
+
+      StringList extraSearchRoots;
+      if (auto customWs = m_root->configuration()->get("steamWorkshopDirectory").optString()) {
+        if (!customWs->empty())
+          extraSearchRoots.append(*customWs);
+      }
+
+      StringList modDirectories;
+      StringSet seenModDirs;
+      for (auto const& contentId : candidateWorkshopIds.values().sorted()) {
+        if (alreadyConfiguredWorkshopIds.contains(contentId))
+          continue;
+        Maybe<String> contentDirectory = ugcService->contentDownloadDirectory(contentId);
+        if (!contentDirectory && !extraSearchRoots.empty())
+          contentDirectory = SteamWorkshopClient::findLocalWorkshopDirectory(contentId, extraSearchRoots);
+        if (contentDirectory && !seenModDirs.contains(*contentDirectory)) {
+          seenModDirs.add(*contentDirectory);
+          modDirectories.append(*contentDirectory);
+        }
+      }
+
+      auto allMods = m_modProfileManager->discoverMods(
+          m_root->configuredAssetDirectories(), modDirectories, {}, false);
+      StringSet disabledPaths = m_modProfileManager->computeBootDisabledPaths(allMods);
+
+      Logger::info("ClientApplication: Booting with saved mod list ({} Steam Workshop dirs discovered, {} sources disabled)",
+          modDirectories.size(), disabledPaths.size());
+      auto reloadResult = m_root->reloadModsGranular(modDirectories, disabledPaths);
+
+      auto configuration = m_root->configuration();
+      auto assets = m_root->assets();
+      if (reloadResult.assetDelta.addedSources.empty() || configuration->get("modsWarningShown").optBool().value()) {
+        changeState(MainAppState::Splash);
+      } else {
+        configuration->set("modsWarningShown", true);
+        m_errorScreen->setMessage(assets->json("/interface.config:modsWarningMessage").toString());
+        changeState(MainAppState::ModsWarning);
+      }
+      return;
+    }
+
     if (ugcService->triggerContentDownload()) {
+      // Avoid double-mounting Steam Workshop mods that are already present in boot assetDirectories.
+      StringSet alreadyConfiguredWorkshopIds;
+      for (auto const& dir : m_root->configuredAssetDirectories()) {
+        if (auto wid = SteamWorkshopClient::extractWorkshopIdFromPath(dir))
+          alreadyConfiguredWorkshopIds.add(*wid);
+      }
+      if (m_modProfileManager) {
+        auto configuredMods = m_modProfileManager->discoverMods(
+            m_root->configuredAssetDirectories(), {}, {}, false);
+        for (auto const& mod : configuredMods) {
+          if (mod.workshopId && !mod.workshopId->empty())
+            alreadyConfiguredWorkshopIds.add(*mod.workshopId);
+        }
+      }
+
       StringList modDirectories;
       for (auto contentId : ugcService->subscribedContentIds()) {
+        if (alreadyConfiguredWorkshopIds.contains(contentId))
+          continue;
         if (auto contentDirectory = ugcService->contentDownloadDirectory(contentId)) {
           Logger::info("Loading Steam Workshop item with ID '{}' from directory '{}'", contentId, *contentDirectory);
           modDirectories.append(*contentDirectory);
@@ -1192,45 +1309,50 @@ void ClientApplication::updateTitle(float dt) {
   if (p2pNetworkingService)
     p2pNetworkingService->setActivityData("In Main Menu", {});
 
-  if (m_titleScreen->currentState() == TitleState::StartSinglePlayer) {
-    changeState(MainAppState::SinglePlayer);
+  if (m_titleScreen->currentState() == TitleState::MultiPlayerPrepare) {
+    if (!m_serverPrepareState)
+      beginMultiPlayerPrepare();
+    else
+      updateMultiPlayerPrepare();
 
-  } else if (m_titleScreen->currentState() == TitleState::StartMultiPlayer) {
-    if (!m_pendingMultiPlayerConnection || m_pendingMultiPlayerConnection->server.is<HostAddressWithPort>()) {
-      auto rawAddressString = m_titleScreen->multiPlayerAddress().trim();
-      bool forceLegacyConnection = false;
-      if (rawAddressString.beginsWith('@'))
-        forceLegacyConnection = true;
-      auto addressString = rawAddressString.trimBeg("@");
-      auto portString = m_titleScreen->multiPlayerPort().trim();
-      portString = portString.empty() ? toString(m_root->configuration()->get("gameServerPort").toUInt()) : portString;
-      if (auto port = maybeLexicalCast<uint16_t>(portString)) {
-        auto address = HostAddressWithPort::lookup(addressString, *port);
-        if (address.isLeft()) {
-          setError(address.left());
+  } else {
+    if (m_serverPrepareState)
+      cancelMultiPlayerPrepare();
+
+    if (m_titleScreen->currentState() == TitleState::StartSinglePlayer) {
+      changeState(MainAppState::SinglePlayer);
+
+    } else if (m_titleScreen->currentState() == TitleState::StartMultiPlayer) {
+      if (!m_pendingMultiPlayerConnection) {
+        auto rawAddressString = m_titleScreen->multiPlayerAddress().trim();
+        bool forceLegacyConnection = false;
+        if (rawAddressString.beginsWith('@'))
+          forceLegacyConnection = true;
+        auto addressString = rawAddressString.trimBeg("@");
+        auto portString = m_titleScreen->multiPlayerPort().trim();
+        portString = portString.empty() ? toString(m_root->configuration()->get("gameServerPort").toUInt()) : portString;
+        if (auto port = maybeLexicalCast<uint16_t>(portString)) {
+          auto address = HostAddressWithPort::lookup(addressString, *port);
+          if (address.isLeft()) {
+            setError(address.left());
+          } else {
+            m_pendingMultiPlayerConnection = PendingMultiPlayerConnection{
+                address.right(),
+                m_titleScreen->multiPlayerAccount(),
+                m_titleScreen->multiPlayerPassword(),
+                forceLegacyConnection};
+            changeState(MainAppState::MultiPlayer);
+          }
         } else {
-          m_pendingMultiPlayerConnection = PendingMultiPlayerConnection{
-              address.right(),
-              m_titleScreen->multiPlayerAccount(),
-              m_titleScreen->multiPlayerPassword(),
-              forceLegacyConnection};
-
-          auto configuration = m_root->configuration();
-          configuration->setPath("title.multiPlayerAddress", m_titleScreen->multiPlayerAddress());
-          configuration->setPath("title.multiPlayerPort", m_titleScreen->multiPlayerPort());
-          configuration->setPath("title.multiPlayerAccount", m_titleScreen->multiPlayerAccount());
-
-          changeState(MainAppState::MultiPlayer);
+          setError(strf("invalid port: {}", portString));
         }
       } else {
-        setError(strf("invalid port: {}", portString));
+        changeState(MainAppState::MultiPlayer);
       }
-    } else {
-      changeState(MainAppState::MultiPlayer);
-    }
 
-  } else if (m_titleScreen->currentState() == TitleState::Quit) {
-    changeState(MainAppState::Quit);
+    } else if (m_titleScreen->currentState() == TitleState::Quit) {
+      changeState(MainAppState::Quit);
+    }
   }
 }
 

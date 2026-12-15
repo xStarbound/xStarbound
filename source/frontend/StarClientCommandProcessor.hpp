@@ -28,6 +28,7 @@ private:
 
   String reload();
   String hotReload();
+  String modReload(String const& argumentsString);
   String whoami();
   String gravity();
   String debug(String const& argumentsString);

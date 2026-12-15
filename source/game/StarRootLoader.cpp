@@ -128,7 +128,14 @@ Json const BaseDefaultConfiguration = Json::parseJson(R"JSON(
 
       "inventorySpoofing" : false,
 
-      "terrariaPreview" : false
+      "terrariaPreview" : false,
+
+      "streamWorkshopMods" : true,
+      "serverWorkshopMods" : [],
+      "serverWorkshopCollection" : "",
+      "requireServerMods" : false,
+      "trustedModServers" : {},
+      "steamWorkshopDirectory" : ""
     }
   )JSON");
 
@@ -226,6 +233,13 @@ Root::Settings RootLoader::rootSettingsForOptions(Options const& options) const 
     rootSettings.assetsSettings.digestIgnore = jsonToStringList(assetsSettings.get("digestIgnore"));
     rootSettings.assetsSettings.luaGcPause = assetsSettings.getFloat("luaGcPause");
     rootSettings.assetsSettings.luaGcStepMultiplier = assetsSettings.getFloat("luaGcStepMultiplier");
+#ifdef STAR_SYSTEM_WINDOWS
+    bool constexpr DefaultReleaseAssetFileHandles = true;
+#else
+    bool constexpr DefaultReleaseAssetFileHandles = false;
+#endif
+    rootSettings.assetsSettings.releaseAssetFileHandles =
+        assetsSettings.optBool("releaseAssetFileHandles").value(DefaultReleaseAssetFileHandles);
 
 #ifdef STAR_SYSTEM_LINUX
     // FezzedOne: Substitute `${HOME}` and `$HOME` for the user's home directory, but not if the `$` is escaped (i.e., `\$`).
@@ -259,6 +273,11 @@ Root::Settings RootLoader::rootSettingsForOptions(Options const& options) const 
         BaseDefaultConfiguration,
         m_defaults.additionalDefaultConfiguration,
         bootConfig.get("defaultConfiguration", {}));
+    if (!rootSettings.defaultConfiguration.contains("releaseAssetFileHandles")
+        || rootSettings.defaultConfiguration.get("releaseAssetFileHandles").isNull()) {
+      rootSettings.defaultConfiguration = rootSettings.defaultConfiguration.set(
+          "releaseAssetFileHandles", DefaultReleaseAssetFileHandles);
+    }
 
 #ifdef STAR_SYSTEM_LINUX
     const std::string rawStorageDirectory = bootConfig.getString("storageDirectory").utf8();

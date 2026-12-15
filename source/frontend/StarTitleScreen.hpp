@@ -3,9 +3,14 @@
 
 #include "StarSky.hpp"
 #include "StarAmbient.hpp"
+#include "StarListener.hpp"
+#include "StarModDirectoryWatcher.hpp"
+#include "StarModProfileManager.hpp"
 #include "StarRegisteredPaneManager.hpp"
 #include "StarInterfaceCursor.hpp"
 #include "StarListWidget.hpp"
+
+#include <functional>
 
 namespace Star {
 
@@ -15,6 +20,8 @@ STAR_CLASS(CharCreationPane);
 STAR_CLASS(CharSelectionPane);
 STAR_CLASS(OptionsMenu);
 STAR_CLASS(ModsMenu);
+STAR_CLASS(ModProfilesMenu);
+STAR_CLASS(ConfirmationDialog);
 STAR_CLASS(GuiContext);
 STAR_CLASS(Pane);
 STAR_CLASS(PaneManager);
@@ -29,11 +36,13 @@ enum class TitleState {
   Main,
   Options,
   Mods,
+  Saves,
   SinglePlayerSelectCharacter,
   SinglePlayerCreateCharacter,
+  MultiPlayerConnect,
+  MultiPlayerPrepare,
   MultiPlayerSelectCharacter,
   MultiPlayerCreateCharacter,
-  MultiPlayerConnect,
   StartSinglePlayer,
   StartMultiPlayer,
   Quit
@@ -41,7 +50,10 @@ enum class TitleState {
 
 class TitleScreen {
 public:
-  TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer);
+  using SaveSwapCallback = std::function<void(SaveDirectories const&)>;
+
+  TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer,
+      ModProfileManagerPtr modProfileManager = {}, SaveSwapCallback onSaveSwap = {});
 
   void renderInit(RendererPtr renderer);
 
@@ -60,6 +72,14 @@ public:
   // connection screen if 'skipConnection' is true.  If the player backs out of
   // the multiplayer menu, the skip connection is forgotten.
   void goToMultiPlayerSelectCharacter(bool skipConnection);
+  void goToMultiPlayerConnect();
+  void goToMultiPlayerPrepare(bool skipConnection);
+
+  // Refreshes character selection plates after swapping PlayerStorage directories.
+  void refreshCharacterSelection();
+
+  // Displays a modal security confirmation dialog before downloading/syncing mods from an unknown server.
+  void displayServerModWarning(String const& message, std::function<void()> onAccept, std::function<void()> onCancel);
 
   void stopMusic();
 
@@ -84,6 +104,14 @@ private:
   void initMultiPlayerMenu();
   void initOptionsMenu();
   void initModsMenu();
+  void initModProfilesMenu();
+  void initBackdropAndMusic();
+  void reloadFromAssets();
+  void openWorkshop();
+  void resetModWatcher();
+  void reloadModsFromDisk();
+  RectF modChangedBannerRect() const;
+  void renderModChangedBanner();
 
   void renderCursor();
 
@@ -116,6 +144,9 @@ private:
 
   PlayerPtr m_mainAppPlayer;
   PlayerStoragePtr m_playerStorage;
+  ModProfileManagerPtr m_modProfileManager;
+  SaveSwapCallback m_onSaveSwap;
+  ConfirmationDialogPtr m_serverModWarningDialog;
 
   bool m_skipMultiPlayerConnection;
   String m_connectionAddress;
@@ -132,6 +163,13 @@ private:
   AmbientNoisesDescriptionPtr m_musicTrack;
   AudioInstancePtr m_currentMusicTrack;
   AmbientManager m_musicTrackManager;
+
+  ListenerPtr m_reloadListener;
+  bool m_needsAssetsReload = false;
+  ModDirectoryWatcher m_modWatcher;
+  float m_modWatchPollAccum = 0.0f;
+  bool m_modsChangedOnDisk = false;
+  bool m_modChangedBannerHovered = false;
 };
 
 }

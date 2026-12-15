@@ -34,6 +34,7 @@ option(STAR_INSTALL_TOOLS "Install user and modding tools (asset_packer, planet_
 option(STAR_INSTALL_EXTRA_TOOLS "Install extra development tools (benchmarks etc.)" OFF)
 
 option(XSB_ENABLE_TRACY "Enable the Tracy performance profiler" OFF)
+option(STAR_ENABLE_LTO "Enable Link-Time Optimization for Release builds" ON)
 
 set(STAR_GAME_RESOURCE_BASE_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE FILEPATH "Location of the game assets to be used for running inside the build dir. Defaults to project root.")
 
@@ -374,12 +375,18 @@ if(STAR_COMPILER_GNU)
     set(CMAKE_C_FLAGS_RELWITHDEBINFO "-g -DNDEBUG -DFLOAT_APPROX -O3 -fno-fast-math -fassociative-math -freciprocal-math")
     set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-g -DNDEBUG -DFLOAT_APPROX -O3 -fno-fast-math -fassociative-math -freciprocal-math")
 
-    if(STAR_SYSTEM_FAMILY_WINDOWS)
+    if(STAR_SYSTEM_FAMILY_WINDOWS OR NOT STAR_ENABLE_LTO)
       set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG -DFLOAT_APPROX -O3 -fno-fast-math -fassociative-math -freciprocal-math")
       set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG -DFLOAT_APPROX -O3 -fno-fast-math -fassociative-math -freciprocal-math")
     else()
       set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG -DFLOAT_APPROX -O3 -flto -fno-fast-math -fassociative-math -freciprocal-math")
       set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG -DFLOAT_APPROX -O3 -flto -fno-fast-math -fassociative-math -freciprocal-math")
+      if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 10)
+        set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} -flto=auto")
+      endif()
+      # Serialize parallel LTO link invocations under Ninja so multiple -flto=auto links don't thrash memory.
+      set_property(GLOBAL PROPERTY JOB_POOLS lto_link=1)
+      set(CMAKE_JOB_POOL_LINK lto_link)
     endif()
 
     if(STAR_MEMORY_SANITIZER)

@@ -4,6 +4,7 @@
 #include "StarOrderedMap.hpp"
 #include "StarFile.hpp"
 #include "StarDirectoryAssetSource.hpp"
+#include "StarThread.hpp"
 
 namespace Star {
 
@@ -26,7 +27,7 @@ public:
   static void build(DirectoryAssetSource& directorySource, String const& targetPackedFile,
       StringList const& extensionSorting = {}, BuildProgressCallback progressCallback = {});
 
-  PackedAssetSource(String const& packedFileName);
+  PackedAssetSource(String const& packedFileName, bool releaseFileHandles = false);
 
   JsonObject metadata() const override;
   StringList assetPaths() const override;
@@ -34,7 +35,20 @@ public:
   IODevicePtr open(String const& path) override;
   ByteArray read(String const& path) override;
 
+  // Returns true if the underlying .pak file was deleted, marked delete-pending,
+  // unlinked, replaced (inode/fileId changed), or modified (size/mtime changed).
+  bool isStale() const;
+
+  // Explicitly releases the open OS handle/fd if held.
+  void releaseHandle();
+
+  bool releasesFileHandles() const;
+
 private:
+  String m_packedFileName;
+  bool m_releaseFileHandles = false;
+  FileIdentity m_fileIdentity;
+  mutable Mutex m_fileMutex;
   FilePtr m_packedFile;
   JsonObject m_metadata;
   OrderedHashMap<String, pair<uint64_t, uint64_t>> m_index;

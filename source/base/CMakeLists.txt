@@ -1,9 +1,11 @@
 add_library(star_base STATIC
         StarAnimatedPartSet.cpp
         StarAnimatedPartSet.hpp
+        StarAssetDelta.hpp
         StarAssetSource.hpp
         StarAssets.cpp
         StarAssets.hpp
+        StarAssetsDelta.cpp
         StarBlocksAlongLine.hpp
         StarCellularLightArray.hpp
         StarCellularLighting.cpp
@@ -17,6 +19,8 @@ add_library(star_base STATIC
         StarMemoryAssetSource.hpp
         StarMixer.cpp
         StarMixer.hpp
+        StarModDirectoryWatcher.cpp
+        StarModDirectoryWatcher.hpp
         StarPackedAssetSource.cpp
         StarPackedAssetSource.hpp
         StarRootBase.cpp

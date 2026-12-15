@@ -30,6 +30,29 @@ namespace {
   void* handleFromFd(int handle) {
     return (void*)(intptr_t)handle;
   }
+
+  int64_t statMtimeNs(struct stat const& st) {
+#if defined(STAR_SYSTEM_MACOS) || defined(STAR_SYSTEM_MACOSX) || defined(__APPLE__)
+    return static_cast<int64_t>(st.st_mtimespec.tv_sec) * 1000000000LL + static_cast<int64_t>(st.st_mtimespec.tv_nsec);
+#elif defined(STAR_SYSTEM_LINUX) || defined(STAR_SYSTEM_FREEBSD) || defined(__linux__) || defined(__FreeBSD__)
+    return static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000LL + static_cast<int64_t>(st.st_mtim.tv_nsec);
+#else
+    return static_cast<int64_t>(st.st_mtime) * 1000000000LL;
+#endif
+  }
+
+  FileIdentity identityFromStat(struct stat const& st) {
+    FileIdentity id;
+    id.exists = true;
+    id.isDirectory = S_ISDIR(st.st_mode);
+    id.deviceId = static_cast<uint64_t>(st.st_dev);
+    id.fileId = static_cast<uint64_t>(st.st_ino);
+    id.size = static_cast<uint64_t>(st.st_size);
+    id.mtimeNs = statMtimeNs(st);
+    id.linkCount = static_cast<uint64_t>(st.st_nlink);
+    id.deletePending = (st.st_nlink == 0);
+    return id;
+  }
 } // namespace
 
 String File::convertDirSeparators(String const& path) {
@@ -167,6 +190,20 @@ bool File::isDirectory(String const& path) {
     return false;
 
   return S_ISDIR(st_buf.st_mode);
+}
+
+FileIdentity File::fileIdentity(String const& path) {
+  struct stat st_buf;
+  if (::stat(path.utf8Ptr(), &st_buf) != 0)
+    return {};
+  return identityFromStat(st_buf);
+}
+
+FileIdentity File::fidentity(void* file) {
+  struct stat st_buf;
+  if (::fstat(fdFromHandle(file), &st_buf) != 0)
+    return {};
+  return identityFromStat(st_buf);
 }
 
 void File::remove(String const& filename) {

@@ -9,6 +9,7 @@
 #include "StarEntity.hpp"
 #include "StarInteractionTypes.hpp"
 #include "StarItemDescriptor.hpp"
+#include "StarServerModSync.hpp"
 #include "StarSystemWorld.hpp"
 #include "StarTileModification.hpp"
 #include "StarUuid.hpp"
@@ -24,6 +25,7 @@ STAR_EXCEPTION(StarPacketException, IOException);
 
 extern VersionNumber const StarProtocolVersion;
 extern VersionNumber const xSbProtocolVersion;
+extern VersionNumber const xSbModListQueryProtocolVersion;
 
 // Packet types sent between the client and server over a NetSocket.  Does not
 // correspond to actual packets, simply logical portions of NetSocket data.
@@ -114,7 +116,10 @@ enum class PacketType : uint8_t {
   SystemShipDestroy,
 
   // Packets sent system client -> system server
-  SystemObjectSpawn
+  SystemObjectSpawn,
+
+  // xStarbound pre-connect Workshop mod list streaming (only sent when negotiated via xSbModListQueryProtocolVersion)
+  ServerModList
 };
 extern EnumMap<PacketType> const PacketTypeNames;
 
@@ -167,6 +172,16 @@ struct ProtocolResponsePacket : PacketBase<PacketType::ProtocolResponse> {
   void write(DataStream& ds) const override;
 
   bool allowed;
+};
+
+struct ServerModListPacket : PacketBase<PacketType::ServerModList> {
+  ServerModListPacket();
+  ServerModListPacket(ServerModList modList);
+
+  void read(DataStream& ds) override;
+  void write(DataStream& ds) const override;
+
+  ServerModList modList;
 };
 
 struct ServerDisconnectPacket : PacketBase<PacketType::ServerDisconnect> {
