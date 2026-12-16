@@ -1,6 +1,6 @@
 #include "StarApplication.hpp"
-#include "StarTime.hpp"
 #include "StarLogging.hpp"
+#include "StarTime.hpp"
 
 namespace Star {
 
@@ -18,7 +18,7 @@ void Application::windowChanged(WindowMode, Vec2U) {}
 
 void Application::processInput(InputEvent const&) {}
 
-void Application::update() {}
+void Application::update(bool shiftHeld) {}
 
 void Application::render() {}
 
@@ -28,4 +28,4 @@ void Application::getAudioData(int16_t* samples, size_t sampleCount) {
 }
 
 void Application::shutdown() {}
-}
+} // namespace Star

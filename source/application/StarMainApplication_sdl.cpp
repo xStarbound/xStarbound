@@ -1,11 +1,11 @@
-#include "StarMainApplication.hpp"
-#include "StarLogging.hpp"
-#include "StarSignalHandler.hpp"
-#include "StarTickRateMonitor.hpp"
-#include "StarRenderer_opengl20.hpp"
-#include "StarTtlCache.hpp"
 #include "StarImage.hpp"
 #include "StarImageProcessing.hpp"
+#include "StarLogging.hpp"
+#include "StarMainApplication.hpp"
+#include "StarRenderer_opengl20.hpp"
+#include "StarSignalHandler.hpp"
+#include "StarTickRateMonitor.hpp"
+#include "StarTtlCache.hpp"
 
 #include "SDL.h"
 #include "StarPlatformServices_pc.hpp"
@@ -18,145 +18,144 @@
 
 // Include Tracy here to measure frame times.
 #if defined TRACY_ENABLE
-  #include "tracy/Tracy.hpp"
+#include "tracy/Tracy.hpp"
 #endif
 
 namespace Star {
 
 Maybe<Key> keyFromSdlKeyCode(SDL_Keycode sym) {
   static HashMap<int, Key> KeyCodeMap{
-    {SDLK_BACKSPACE, Key::Backspace},
-    {SDLK_TAB, Key::Tab},
-    {SDLK_CLEAR, Key::Clear},
-    {SDLK_RETURN, Key::Return},
-    {SDLK_PAUSE, Key::Pause},
-    {SDLK_ESCAPE, Key::Escape},
-    {SDLK_SPACE, Key::Space},
-    {SDLK_EXCLAIM, Key::Exclaim},
-    {SDLK_QUOTEDBL, Key::QuotedBL},
-    {SDLK_HASH, Key::Hash},
-    {SDLK_DOLLAR, Key::Dollar},
-    {SDLK_AMPERSAND, Key::Ampersand},
-    {SDLK_QUOTE, Key::Quote},
-    {SDLK_LEFTPAREN, Key::LeftParen},
-    {SDLK_RIGHTPAREN, Key::RightParen},
-    {SDLK_ASTERISK, Key::Asterisk},
-    {SDLK_PLUS, Key::Plus},
-    {SDLK_COMMA, Key::Comma},
-    {SDLK_MINUS, Key::Minus},
-    {SDLK_PERIOD, Key::Period},
-    {SDLK_SLASH, Key::Slash},
-    {SDLK_0, Key::Zero},
-    {SDLK_1, Key::One},
-    {SDLK_2, Key::Two},
-    {SDLK_3, Key::Three},
-    {SDLK_4, Key::Four},
-    {SDLK_5, Key::Five},
-    {SDLK_6, Key::Six},
-    {SDLK_7, Key::Seven},
-    {SDLK_8, Key::Eight},
-    {SDLK_9, Key::Nine},
-    {SDLK_COLON, Key::Colon},
-    {SDLK_SEMICOLON, Key::Semicolon},
-    {SDLK_LESS, Key::Less},
-    {SDLK_EQUALS, Key::Equals},
-    {SDLK_GREATER, Key::Greater},
-    {SDLK_QUESTION, Key::Question},
-    {SDLK_AT, Key::At},
-    {SDLK_LEFTBRACKET, Key::LeftBracket},
-    {SDLK_BACKSLASH, Key::Backslash},
-    {SDLK_RIGHTBRACKET, Key::RightBracket},
-    {SDLK_CARET, Key::Caret},
-    {SDLK_UNDERSCORE, Key::Underscore},
-    {SDLK_BACKQUOTE, Key::Backquote},
-    {SDLK_a, Key::A},
-    {SDLK_b, Key::B},
-    {SDLK_c, Key::C},
-    {SDLK_d, Key::D},
-    {SDLK_e, Key::E},
-    {SDLK_f, Key::F},
-    {SDLK_g, Key::G},
-    {SDLK_h, Key::H},
-    {SDLK_i, Key::I},
-    {SDLK_j, Key::J},
-    {SDLK_k, Key::K},
-    {SDLK_l, Key::L},
-    {SDLK_m, Key::M},
-    {SDLK_n, Key::N},
-    {SDLK_o, Key::O},
-    {SDLK_p, Key::P},
-    {SDLK_q, Key::Q},
-    {SDLK_r, Key::R},
-    {SDLK_s, Key::S},
-    {SDLK_t, Key::T},
-    {SDLK_u, Key::U},
-    {SDLK_v, Key::V},
-    {SDLK_w, Key::W},
-    {SDLK_x, Key::X},
-    {SDLK_y, Key::Y},
-    {SDLK_z, Key::Z},
-    {SDLK_DELETE, Key::Delete},
-    {SDLK_KP_0, Key::Kp0},
-    {SDLK_KP_1, Key::Kp1},
-    {SDLK_KP_2, Key::Kp2},
-    {SDLK_KP_3, Key::Kp3},
-    {SDLK_KP_4, Key::Kp4},
-    {SDLK_KP_5, Key::Kp5},
-    {SDLK_KP_6, Key::Kp6},
-    {SDLK_KP_7, Key::Kp7},
-    {SDLK_KP_8, Key::Kp8},
-    {SDLK_KP_9, Key::Kp9},
-    {SDLK_KP_PERIOD, Key::Kp_period},
-    {SDLK_KP_DIVIDE, Key::Kp_divide},
-    {SDLK_KP_MULTIPLY, Key::Kp_multiply},
-    {SDLK_KP_MINUS, Key::Kp_minus},
-    {SDLK_KP_PLUS, Key::Kp_plus},
-    {SDLK_KP_ENTER, Key::Kp_enter},
-    {SDLK_KP_EQUALS, Key::Kp_equals},
-    {SDLK_UP, Key::Up},
-    {SDLK_DOWN, Key::Down},
-    {SDLK_RIGHT, Key::Right},
-    {SDLK_LEFT, Key::Left},
-    {SDLK_INSERT, Key::Insert},
-    {SDLK_HOME, Key::Home},
-    {SDLK_END, Key::End},
-    {SDLK_PAGEUP, Key::PageUp},
-    {SDLK_PAGEDOWN, Key::PageDown},
-    {SDLK_F1, Key::F1},
-    {SDLK_F2, Key::F2},
-    {SDLK_F3, Key::F3},
-    {SDLK_F4, Key::F4},
-    {SDLK_F5, Key::F5},
-    {SDLK_F6, Key::F6},
-    {SDLK_F7, Key::F7},
-    {SDLK_F8, Key::F8},
-    {SDLK_F9, Key::F9},
-    {SDLK_F10, Key::F10},
-    {SDLK_F11, Key::F11},
-    {SDLK_F12, Key::F12},
-    {SDLK_F13, Key::F13},
-    {SDLK_F14, Key::F14},
-    {SDLK_F15, Key::F15},
-    {SDLK_NUMLOCKCLEAR, Key::NumLock},
-    {SDLK_CAPSLOCK, Key::CapsLock},
-    {SDLK_SCROLLLOCK, Key::ScrollLock},
-    {SDLK_RSHIFT, Key::RShift},
-    {SDLK_LSHIFT, Key::LShift},
-    {SDLK_RCTRL, Key::RCtrl},
-    {SDLK_LCTRL, Key::LCtrl},
-    {SDLK_RALT, Key::RAlt},
-    {SDLK_LALT, Key::LAlt},
-    {SDLK_RGUI, Key::RGui},
-    {SDLK_LGUI, Key::LGui},
-    {SDLK_MODE, Key::AltGr},
-    {SDLK_APPLICATION, Key::Compose},
-    {SDLK_HELP, Key::Help},
-    {SDLK_PRINTSCREEN, Key::PrintScreen},
-    {SDLK_SYSREQ, Key::SysReq},
-    {SDLK_PAUSE, Key::Pause},
-    {SDLK_MENU, Key::Menu},
-    {SDLK_POWER, Key::Power}
-  };
+      {SDLK_BACKSPACE, Key::Backspace},
+      {SDLK_TAB, Key::Tab},
+      {SDLK_CLEAR, Key::Clear},
+      {SDLK_RETURN, Key::Return},
+      {SDLK_PAUSE, Key::Pause},
+      {SDLK_ESCAPE, Key::Escape},
+      {SDLK_SPACE, Key::Space},
+      {SDLK_EXCLAIM, Key::Exclaim},
+      {SDLK_QUOTEDBL, Key::QuotedBL},
+      {SDLK_HASH, Key::Hash},
+      {SDLK_DOLLAR, Key::Dollar},
+      {SDLK_AMPERSAND, Key::Ampersand},
+      {SDLK_QUOTE, Key::Quote},
+      {SDLK_LEFTPAREN, Key::LeftParen},
+      {SDLK_RIGHTPAREN, Key::RightParen},
+      {SDLK_ASTERISK, Key::Asterisk},
+      {SDLK_PLUS, Key::Plus},
+      {SDLK_COMMA, Key::Comma},
+      {SDLK_MINUS, Key::Minus},
+      {SDLK_PERIOD, Key::Period},
+      {SDLK_SLASH, Key::Slash},
+      {SDLK_0, Key::Zero},
+      {SDLK_1, Key::One},
+      {SDLK_2, Key::Two},
+      {SDLK_3, Key::Three},
+      {SDLK_4, Key::Four},
+      {SDLK_5, Key::Five},
+      {SDLK_6, Key::Six},
+      {SDLK_7, Key::Seven},
+      {SDLK_8, Key::Eight},
+      {SDLK_9, Key::Nine},
+      {SDLK_COLON, Key::Colon},
+      {SDLK_SEMICOLON, Key::Semicolon},
+      {SDLK_LESS, Key::Less},
+      {SDLK_EQUALS, Key::Equals},
+      {SDLK_GREATER, Key::Greater},
+      {SDLK_QUESTION, Key::Question},
+      {SDLK_AT, Key::At},
+      {SDLK_LEFTBRACKET, Key::LeftBracket},
+      {SDLK_BACKSLASH, Key::Backslash},
+      {SDLK_RIGHTBRACKET, Key::RightBracket},
+      {SDLK_CARET, Key::Caret},
+      {SDLK_UNDERSCORE, Key::Underscore},
+      {SDLK_BACKQUOTE, Key::Backquote},
+      {SDLK_a, Key::A},
+      {SDLK_b, Key::B},
+      {SDLK_c, Key::C},
+      {SDLK_d, Key::D},
+      {SDLK_e, Key::E},
+      {SDLK_f, Key::F},
+      {SDLK_g, Key::G},
+      {SDLK_h, Key::H},
+      {SDLK_i, Key::I},
+      {SDLK_j, Key::J},
+      {SDLK_k, Key::K},
+      {SDLK_l, Key::L},
+      {SDLK_m, Key::M},
+      {SDLK_n, Key::N},
+      {SDLK_o, Key::O},
+      {SDLK_p, Key::P},
+      {SDLK_q, Key::Q},
+      {SDLK_r, Key::R},
+      {SDLK_s, Key::S},
+      {SDLK_t, Key::T},
+      {SDLK_u, Key::U},
+      {SDLK_v, Key::V},
+      {SDLK_w, Key::W},
+      {SDLK_x, Key::X},
+      {SDLK_y, Key::Y},
+      {SDLK_z, Key::Z},
+      {SDLK_DELETE, Key::Delete},
+      {SDLK_KP_0, Key::Kp0},
+      {SDLK_KP_1, Key::Kp1},
+      {SDLK_KP_2, Key::Kp2},
+      {SDLK_KP_3, Key::Kp3},
+      {SDLK_KP_4, Key::Kp4},
+      {SDLK_KP_5, Key::Kp5},
+      {SDLK_KP_6, Key::Kp6},
+      {SDLK_KP_7, Key::Kp7},
+      {SDLK_KP_8, Key::Kp8},
+      {SDLK_KP_9, Key::Kp9},
+      {SDLK_KP_PERIOD, Key::Kp_period},
+      {SDLK_KP_DIVIDE, Key::Kp_divide},
+      {SDLK_KP_MULTIPLY, Key::Kp_multiply},
+      {SDLK_KP_MINUS, Key::Kp_minus},
+      {SDLK_KP_PLUS, Key::Kp_plus},
+      {SDLK_KP_ENTER, Key::Kp_enter},
+      {SDLK_KP_EQUALS, Key::Kp_equals},
+      {SDLK_UP, Key::Up},
+      {SDLK_DOWN, Key::Down},
+      {SDLK_RIGHT, Key::Right},
+      {SDLK_LEFT, Key::Left},
+      {SDLK_INSERT, Key::Insert},
+      {SDLK_HOME, Key::Home},
+      {SDLK_END, Key::End},
+      {SDLK_PAGEUP, Key::PageUp},
+      {SDLK_PAGEDOWN, Key::PageDown},
+      {SDLK_F1, Key::F1},
+      {SDLK_F2, Key::F2},
+      {SDLK_F3, Key::F3},
+      {SDLK_F4, Key::F4},
+      {SDLK_F5, Key::F5},
+      {SDLK_F6, Key::F6},
+      {SDLK_F7, Key::F7},
+      {SDLK_F8, Key::F8},
+      {SDLK_F9, Key::F9},
+      {SDLK_F10, Key::F10},
+      {SDLK_F11, Key::F11},
+      {SDLK_F12, Key::F12},
+      {SDLK_F13, Key::F13},
+      {SDLK_F14, Key::F14},
+      {SDLK_F15, Key::F15},
+      {SDLK_NUMLOCKCLEAR, Key::NumLock},
+      {SDLK_CAPSLOCK, Key::CapsLock},
+      {SDLK_SCROLLLOCK, Key::ScrollLock},
+      {SDLK_RSHIFT, Key::RShift},
+      {SDLK_LSHIFT, Key::LShift},
+      {SDLK_RCTRL, Key::RCtrl},
+      {SDLK_LCTRL, Key::LCtrl},
+      {SDLK_RALT, Key::RAlt},
+      {SDLK_LALT, Key::LAlt},
+      {SDLK_RGUI, Key::RGui},
+      {SDLK_LGUI, Key::LGui},
+      {SDLK_MODE, Key::AltGr},
+      {SDLK_APPLICATION, Key::Compose},
+      {SDLK_HELP, Key::Help},
+      {SDLK_PRINTSCREEN, Key::PrintScreen},
+      {SDLK_SYSREQ, Key::SysReq},
+      {SDLK_PAUSE, Key::Pause},
+      {SDLK_MENU, Key::Menu},
+      {SDLK_POWER, Key::Power}};
 
   return KeyCodeMap.maybe(sym);
 }
@@ -203,7 +202,8 @@ ControllerButton controllerButtonFromSdlControllerButton(uint8_t button) {
     case SDL_CONTROLLER_BUTTON_DPAD_UP: return ControllerButton::DPadUp;
     case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return ControllerButton::DPadDown;
     case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return ControllerButton::DPadLeft;
-    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return ControllerButton::DPadRight;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+      return ControllerButton::DPadRight;
 /* FezzedOne: This #if is here because the macOS SDL headers are outdated. */
 #if SDL_VERSION_ATLEAST(2, 0, 14)
     case SDL_CONTROLLER_BUTTON_MISC1: return ControllerButton::Misc1;
@@ -230,12 +230,12 @@ public:
 
     StringList platformArguments;
     eraseWhere(cmdLineArgs, [&platformArguments](String& argument) {
-        if (argument.beginsWith("+platform")) {
-          platformArguments.append(std::move(argument));
-          return true;
-        }
-        return false;
-      });
+      if (argument.beginsWith("+platform")) {
+        platformArguments.append(std::move(argument));
+        return true;
+      }
+      return false;
+    });
 
     Logger::info("Application: Initializing SDL");
     if (SDL_Init(0))
@@ -299,9 +299,9 @@ public:
         SDL_GetWindowWMInfo(m_sdlWindow, &wmInfo);
         DWORD type{}, value{}, count = sizeof(value);
         LSTATUS status = RegGetValue(HKEY_CURRENT_USER,
-                             TEXT("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-                             TEXT("AppsUseLightTheme"),
-                             RRF_RT_REG_DWORD, &type, &value, &count);
+            TEXT("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            TEXT("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD, &type, &value, &count);
         BOOL enabled = status == ERROR_SUCCESS && type == REG_DWORD && value == 0;
         // FezzedOne: The DWMWINDOWATTRIBUTE enum isn't available on MinGW, so the raw `int` (for DWMWA_USE_IMMERSIVE_DARK_MODE) is used here.
         // See: https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
@@ -388,8 +388,7 @@ public:
       else
         Logger::info("Opened default audio input device");
       SDL_PauseAudioDevice(m_sdlAudioInputDevice, 0);
-    }
-    else
+    } else
       Logger::info("Failed to open audio input device: {}", SDL_GetError());
 
     return m_sdlAudioInputDevice != 0;
@@ -462,7 +461,7 @@ public:
         int updatesBehind = max<int>(round(m_updateTicker.ticksBehind()), 1);
         updatesBehind = min<int>(updatesBehind, m_maxFrameSkip + 1);
         for (int i = 0; i < updatesBehind; ++i) {
-          m_application->update();
+          m_application->update(SDL_GetModState() & KMOD_SHIFT);
           m_updateRate = m_updateTicker.tick();
         }
 #if defined TRACY_ENABLE
@@ -530,7 +529,7 @@ public:
 private:
   struct Controller : public ApplicationController {
     Controller(SdlPlatform* parent)
-      : parent(parent) {}
+        : parent(parent) {}
 
     Maybe<String> getClipboard() override {
       if (SDL_HasClipboardText()) {
@@ -585,7 +584,7 @@ private:
               SDL_SetWindowBordered(parent->m_sdlWindow, SDL_TRUE);
             else if (parent->m_windowMode == WindowMode::Maximized)
               SDL_RestoreWindow(parent->m_sdlWindow);
-            
+
             parent->m_windowMode = WindowMode::Fullscreen;
             SDL_SetWindowFullscreen(parent->m_sdlWindow, SDL_WINDOW_FULLSCREEN);
           } else {
@@ -759,91 +758,86 @@ private:
     while (SDL_PollEvent(&event)) {
       Maybe<InputEvent> starEvent;
       switch (event.type) {
-      case SDL_WINDOWEVENT:
-        if (event.window.event == SDL_WINDOWEVENT_MAXIMIZED || event.window.event == SDL_WINDOWEVENT_RESTORED) {
-          auto windowFlags = SDL_GetWindowFlags(m_sdlWindow);
+        case SDL_WINDOWEVENT:
+          if (event.window.event == SDL_WINDOWEVENT_MAXIMIZED || event.window.event == SDL_WINDOWEVENT_RESTORED) {
+            auto windowFlags = SDL_GetWindowFlags(m_sdlWindow);
 
-          if (windowFlags & SDL_WINDOW_MAXIMIZED)
-            m_windowMode = WindowMode::Maximized;
-          else if (windowFlags & SDL_WINDOW_FULLSCREEN)
-            m_windowMode = WindowMode::Fullscreen;
-          else if (windowFlags & SDL_WINDOW_BORDERLESS)
-            m_windowMode = WindowMode::Borderless;
-          else
-            m_windowMode = WindowMode::Normal;
+            if (windowFlags & SDL_WINDOW_MAXIMIZED)
+              m_windowMode = WindowMode::Maximized;
+            else if (windowFlags & SDL_WINDOW_FULLSCREEN)
+              m_windowMode = WindowMode::Fullscreen;
+            else if (windowFlags & SDL_WINDOW_BORDERLESS)
+              m_windowMode = WindowMode::Borderless;
+            else
+              m_windowMode = WindowMode::Normal;
 
-          m_application->windowChanged(m_windowMode, m_windowSize);
+            m_application->windowChanged(m_windowMode, m_windowSize);
 
-        } else if (event.window.event == SDL_WINDOWEVENT_RESIZED || event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-          m_windowSize = Vec2U(event.window.data1, event.window.data2);
-          m_renderer->setScreenSize(m_windowSize);
-          m_application->windowChanged(m_windowMode, m_windowSize);
-        }
-        break;
-      case SDL_KEYDOWN:
-        if (!event.key.repeat) {
+          } else if (event.window.event == SDL_WINDOWEVENT_RESIZED || event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+            m_windowSize = Vec2U(event.window.data1, event.window.data2);
+            m_renderer->setScreenSize(m_windowSize);
+            m_application->windowChanged(m_windowMode, m_windowSize);
+          }
+          break;
+        case SDL_KEYDOWN:
+          if (!event.key.repeat) {
+            if (auto key = keyFromSdlKeyCode(event.key.keysym.sym))
+              starEvent.set(KeyDownEvent{*key, keyModsFromSdlKeyMods(event.key.keysym.mod)});
+          }
+          break;
+        case SDL_KEYUP:
           if (auto key = keyFromSdlKeyCode(event.key.keysym.sym))
-            starEvent.set(KeyDownEvent{*key, keyModsFromSdlKeyMods(event.key.keysym.mod)});
-        }
-        break;
-      case SDL_KEYUP:
-        if (auto key = keyFromSdlKeyCode(event.key.keysym.sym))
-          starEvent.set(KeyUpEvent{*key});
-        break;
-      case SDL_TEXTINPUT:
-        starEvent.set(TextInputEvent{String(event.text.text)});
-        break;
-      case SDL_MOUSEMOTION:
-        starEvent.set(MouseMoveEvent{
-            {event.motion.xrel, -event.motion.yrel}, {event.motion.x, (int)m_windowSize[1] - event.motion.y}});
-        break;
-      case SDL_MOUSEBUTTONDOWN:
-        starEvent.set(MouseButtonDownEvent{mouseButtonFromSdlMouseButton(event.button.button),
-            {event.button.x, (int)m_windowSize[1] - event.button.y}});
-        break;
-      case SDL_MOUSEBUTTONUP:
-        starEvent.set(MouseButtonUpEvent{mouseButtonFromSdlMouseButton(event.button.button),
-            {event.button.x, (int)m_windowSize[1] - event.button.y}});
-        break;
-      case SDL_MOUSEWHEEL:
-        int x, y;
-        SDL_GetMouseState(&x, &y);
-        starEvent.set(MouseWheelEvent{event.wheel.y < 0 ? MouseWheel::Down : MouseWheel::Up, {x, (int)m_windowSize[1] - y}});
-        break;
-      case SDL_CONTROLLERAXISMOTION:
-        starEvent.set(ControllerAxisEvent{
-          (ControllerId)event.caxis.which,
-          controllerAxisFromSdlControllerAxis(event.caxis.axis),
-          (float)event.caxis.value / 32768.0f
-        });
-        break;
-      case SDL_CONTROLLERBUTTONDOWN:
-        starEvent.set(ControllerButtonDownEvent{ (ControllerId)event.cbutton.which, controllerButtonFromSdlControllerButton(event.cbutton.button) });
-        break;
-      case SDL_CONTROLLERBUTTONUP:
-        starEvent.set(ControllerButtonUpEvent{ (ControllerId)event.cbutton.which, controllerButtonFromSdlControllerButton(event.cbutton.button) });
-        break;
-      case SDL_CONTROLLERDEVICEADDED:
-        {
+            starEvent.set(KeyUpEvent{*key});
+          break;
+        case SDL_TEXTINPUT:
+          starEvent.set(TextInputEvent{String(event.text.text)});
+          break;
+        case SDL_MOUSEMOTION:
+          starEvent.set(MouseMoveEvent{
+              {event.motion.xrel, -event.motion.yrel}, {event.motion.x, (int)m_windowSize[1] - event.motion.y}});
+          break;
+        case SDL_MOUSEBUTTONDOWN:
+          starEvent.set(MouseButtonDownEvent{mouseButtonFromSdlMouseButton(event.button.button),
+              {event.button.x, (int)m_windowSize[1] - event.button.y}});
+          break;
+        case SDL_MOUSEBUTTONUP:
+          starEvent.set(MouseButtonUpEvent{mouseButtonFromSdlMouseButton(event.button.button),
+              {event.button.x, (int)m_windowSize[1] - event.button.y}});
+          break;
+        case SDL_MOUSEWHEEL:
+          int x, y;
+          SDL_GetMouseState(&x, &y);
+          starEvent.set(MouseWheelEvent{event.wheel.y < 0 ? MouseWheel::Down : MouseWheel::Up, {x, (int)m_windowSize[1] - y}});
+          break;
+        case SDL_CONTROLLERAXISMOTION:
+          starEvent.set(ControllerAxisEvent{
+              (ControllerId)event.caxis.which,
+              controllerAxisFromSdlControllerAxis(event.caxis.axis),
+              (float)event.caxis.value / 32768.0f});
+          break;
+        case SDL_CONTROLLERBUTTONDOWN:
+          starEvent.set(ControllerButtonDownEvent{(ControllerId)event.cbutton.which, controllerButtonFromSdlControllerButton(event.cbutton.button)});
+          break;
+        case SDL_CONTROLLERBUTTONUP:
+          starEvent.set(ControllerButtonUpEvent{(ControllerId)event.cbutton.which, controllerButtonFromSdlControllerButton(event.cbutton.button)});
+          break;
+        case SDL_CONTROLLERDEVICEADDED: {
           auto insertion = m_SdlControllers.insert_or_assign(event.cdevice.which, SDLGameControllerUPtr(SDL_GameControllerOpen(event.cdevice.which), SDL_GameControllerClose));
           if (SDL_GameController* controller = insertion.first->second.get())
             Logger::info("Controller device '{}' added", SDL_GameControllerName(controller));
-        }
-        break;
-      case SDL_CONTROLLERDEVICEREMOVED:
-        {
+        } break;
+        case SDL_CONTROLLERDEVICEREMOVED: {
           auto find = m_SdlControllers.find(event.cdevice.which);
           if (find != m_SdlControllers.end()) {
             if (SDL_GameController* controller = find->second.get())
               Logger::info("Controller device '{}' removed", SDL_GameControllerName(controller));
             m_SdlControllers.erase(event.cdevice.which);
           }
-        }
-        break;
-      case SDL_QUIT:
-        m_quitRequested = true;
-        starEvent.reset();
-        break;
+        } break;
+        case SDL_QUIT:
+          m_quitRequested = true;
+          starEvent.reset();
+          break;
       }
 
       if (starEvent)
@@ -884,24 +878,23 @@ private:
     if (!scale || imageSize.max() > MaximumCursorDimensions || ((size_t)imageSize[0] * (size_t)imageSize[1]) > MaximumCursorPixelCount)
       return m_cursorVisible = false;
 
-    auto& entry = m_cursorCache.get(m_currentCursor = { scale, offset, id }, [&](auto const&) {
+    auto& entry = m_cursorCache.get(m_currentCursor = {scale, offset, id}, [&](auto const&) {
       auto entry = std::make_shared<CursorEntry>();
       List<ImageOperation> operations;
       if (scale != 1)
         operations = {
-          FlipImageOperation{ FlipImageOperation::Mode::FlipY }, // SDL wants an Australian cursor.
-          BorderImageOperation{ 1, Vec4B(), Vec4B(), false, false }, // Nearest scaling fucks up and clips half off the edges, work around this with border+crop for now.
-          ScaleImageOperation{ ScaleImageOperation::Mode::Nearest, Vec2F::filled(scale), Vec2F::filled(scale) },
-          CropImageOperation{ RectI::withSize(Vec2I::filled(ceilf((float)scale / 2)), Vec2I(imageSize)) }
-        };
+            FlipImageOperation{FlipImageOperation::Mode::FlipY},     // SDL wants an Australian cursor.
+            BorderImageOperation{1, Vec4B(), Vec4B(), false, false}, // Nearest scaling fucks up and clips half off the edges, work around this with border+crop for now.
+            ScaleImageOperation{ScaleImageOperation::Mode::Nearest, Vec2F::filled(scale), Vec2F::filled(scale)},
+            CropImageOperation{RectI::withSize(Vec2I::filled(ceilf((float)scale / 2)), Vec2I(imageSize))}};
       else
-        operations = { FlipImageOperation{ FlipImageOperation::Mode::FlipY } };
+        operations = {FlipImageOperation{FlipImageOperation::Mode::FlipY}};
 
       auto newImage = std::make_shared<Image>(std::move(processImageOperations(operations, *image)));
       // Fix fully transparent pixels inverting the underlying display pixel on Windows (allowing this could be made configurable per cursor later!)
       newImage->forEachPixel([](unsigned x, unsigned y, Vec4B& pixel) { if (!pixel[3]) pixel[0] = pixel[1] = pixel[2] = 0; });
       entry->image = std::move(newImage);
-      
+
 
       auto size = entry->image->size();
       uint32_t pixelFormat;
@@ -923,12 +916,11 @@ private:
       }
 
       entry->sdlSurface.reset(SDL_CreateRGBSurfaceWithFormatFrom(
-        (void*)entry->image->data(),
-        size[0], size[1],
-        entry->image->bitsPerPixel(),
-        entry->image->bytesPerPixel() * size[0],
-        pixelFormat)
-      );
+          (void*)entry->image->data(),
+          size[0], size[1],
+          entry->image->bitsPerPixel(),
+          entry->image->bytesPerPixel() * size[0],
+          pixelFormat));
       entry->sdlCursor.reset(SDL_CreateColorCursor(entry->sdlSurface.get(), offset[0] * scale, offset[1] * scale));
 
       return entry;
@@ -1000,4 +992,4 @@ int runMainApplication(ApplicationUPtr application, StringList cmdLineArgs) {
   return 1;
 }
 
-}
+} // namespace Star

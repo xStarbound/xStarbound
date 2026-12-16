@@ -368,7 +368,8 @@ void ClientApplication::processInput(InputEvent const& event) {
 
   bool processed = false;
 
-  if (m_state == MainAppState::Splash) {
+  if (m_state == MainAppState::Mods || m_state == MainAppState::ModsWarning) {
+  } else if (m_state == MainAppState::Splash) {
     processed = m_cinematicOverlay->handleInputEvent(event);
   } else if (m_state == MainAppState::Title) {
     if (!(processed = m_cinematicOverlay->handleInputEvent(event)))
@@ -418,7 +419,7 @@ void ClientApplication::processInput(InputEvent const& event) {
     config->set("interfaceScale", min(100.0f, max(8.0f, round(config->get("interfaceScale").toFloat() * 16.0f + (float)interfaceScaleOffset)) * 0.0625f));
 }
 
-void ClientApplication::update() {
+void ClientApplication::update(bool shiftHeld) {
   ZoneScoped;
 
   float dt = GlobalTimestep * GlobalTimescale;
@@ -450,9 +451,9 @@ void ClientApplication::update() {
     m_errorScreen->update(dt);
 
   if (m_state == MainAppState::Mods)
-    updateMods(dt);
+    updateMods(dt, shiftHeld);
   else if (m_state == MainAppState::ModsWarning)
-    updateModsWarning(dt);
+    updateModsWarning(dt, shiftHeld);
 
   if (m_state == MainAppState::Splash)
     updateSplash(dt);
@@ -861,7 +862,7 @@ void ClientApplication::getAudioData(int16_t* sampleData, size_t frameCount) {
   }
 }
 
-void ClientApplication::changeState(MainAppState newState) {
+void ClientApplication::changeState(MainAppState newState, bool shiftHeld) {
   MainAppState oldState = m_state;
   m_state = newState;
 
@@ -880,17 +881,19 @@ void ClientApplication::changeState(MainAppState newState) {
   }
   if (newState == MainAppState::Splash) {
     try {
-      m_cinematicOverlay->load(m_root->assets()->json("/cinematics/splash.cinematic"));
+      m_cinematicOverlay->load(m_root->assets(shiftHeld)->json("/cinematics/splash.cinematic"));
     } catch (std::exception const& e) {
       Logger::error("[xSB] ClientApplication: Failed to load splash cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
           outputException(e, true));
       GameObjectRegistry::cleanUpRegistry();
       m_cinematicOverlay->load(m_root->assets(true)->json("/cinematics/splash.cinematic"));
     }
-    m_rootLoader = Thread::invoke("Async root loader", [this]() {
+    m_rootLoader = Thread::invoke("Async root loader", [this, shiftHeld]() {
       try {
+        if (shiftHeld)
+          Logger::warn("[xSB] ClientApplication: Shift key held at startup; disabling all asset sources / mods and loading only 'base' and 'xSBassets'");
         m_root->reload();
-        m_root->fullyLoad();
+        m_root->fullyLoad(shiftHeld);
       } catch (std::exception const& e) {
         Logger::error("[xSB] ClientApplication: Failed to fully load assets and databases on startup; reloading with only 'base' and 'xSBassets' loaded: {}",
             outputException(e, true));
@@ -1171,7 +1174,7 @@ void ClientApplication::setError(String const& error, std::exception const& e) {
   changeState(MainAppState::Title);
 }
 
-void ClientApplication::updateMods(float dt) {
+void ClientApplication::updateMods(float dt, bool shiftHeld) {
   m_cinematicOverlay->update(dt);
   auto ugcService = appController()->userGeneratedContentService();
   if (ugcService && !m_skipWorkshop) {
@@ -1310,7 +1313,7 @@ void ClientApplication::updateMods(float dt) {
   }
 }
 
-void ClientApplication::updateModsWarning(float dt) {
+void ClientApplication::updateModsWarning(float dt, bool shiftHeld) {
   if (m_errorScreen->accepted())
     changeState(MainAppState::Splash);
 }

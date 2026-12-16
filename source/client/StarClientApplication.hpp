@@ -1,19 +1,19 @@
 #ifndef STAR_CLIENT_APPLICATION_HPP
 #define STAR_CLIENT_APPLICATION_HPP
 
-#include "StarUniverseServer.hpp"
-#include "StarUniverseClient.hpp"
-#include "StarWorldPainter.hpp"
-#include "StarGameTypes.hpp"
-#include "StarMainInterface.hpp"
-#include "StarMainMixer.hpp"
-#include "StarTitleScreen.hpp"
-#include "StarErrorScreen.hpp"
 #include "StarCinematic.hpp"
+#include "StarErrorScreen.hpp"
+#include "StarGameTypes.hpp"
 #include "StarKeyBindings.hpp"
 #include "StarMainApplication.hpp"
+#include "StarMainInterface.hpp"
+#include "StarMainMixer.hpp"
 #include "StarModProfileManager.hpp"
 #include "StarServerModSync.hpp"
+#include "StarTitleScreen.hpp"
+#include "StarUniverseClient.hpp"
+#include "StarUniverseServer.hpp"
+#include "StarWorldPainter.hpp"
 
 namespace Star {
 
@@ -32,7 +32,7 @@ protected:
 
   virtual void processInput(InputEvent const& event) override;
 
-  virtual void update() override;
+  virtual void update(bool shiftHeld = false) override;
   virtual void render() override;
 
   virtual void getAudioData(int16_t* stream, size_t len) override;
@@ -83,12 +83,12 @@ private:
     bool forceLegacyConnection = false;
   };
 
-  void changeState(MainAppState newState);
+  void changeState(MainAppState newState, bool shiftHeld = false);
   void setError(String const& error);
   void setError(String const& error, std::exception const& e);
 
-  void updateMods(float dt);
-  void updateModsWarning(float dt);
+  void updateMods(float dt, bool shiftHeld = false);
+  void updateModsWarning(float dt, bool shiftHeld = false);
   void updateSplash(float dt);
   void updateError(float dt);
   void updateTitle(float dt);
@@ -189,6 +189,6 @@ private:
   bool m_forceStaticCacheRebuild = true;
 };
 
-}
+} // namespace Star
 
 #endif

@@ -36,15 +36,23 @@ TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer,
 
   m_guiContext = GuiContext::singletonPtr();
 
-  initBackdropAndMusic();
+  try {
+    initBackdropAndMusic();
 
-  initMainMenu();
-  initCharSelectionMenu();
-  initCharCreationMenu();
-  initMultiPlayerMenu();
-  initOptionsMenu();
-  initModsMenu();
-  initModProfilesMenu();
+    initMainMenu();
+    initCharSelectionMenu();
+    initCharCreationMenu();
+    initMultiPlayerMenu();
+    initOptionsMenu();
+    initModsMenu();
+    initModProfilesMenu();
+  } catch (std::exception const& e) {
+    Logger::error("[xSB] TitleScreen: Exception caught initialising title screen, reloading without mods (only 'base' and 'xSBassets'): {}", outputException(e, true));
+    volatile auto _ = Root::singleton().assets(true);
+    (void)_;
+    Root::singleton().fullyLoad(true);
+    reloadFromAssets();
+  }
 
   Root::singleton().registerReloadListener(m_reloadListener = make_shared<CallbackListener>([this]() {
     m_needsAssetsReload = true;
@@ -232,7 +240,15 @@ bool TitleScreen::handleInputEvent(InputEvent const& event) {
 void TitleScreen::update(float dt) {
   if (m_needsAssetsReload) {
     m_needsAssetsReload = false;
-    reloadFromAssets();
+    try {
+      reloadFromAssets();
+    } catch (std::exception const& e) {
+      Logger::error("[xSB] TitleScreen: Exception caught reloading title screen, reloading again without mods (only 'base' and 'xSBassets'): {}", outputException(e, true));
+      volatile auto _ = Root::singleton().assets(true);
+      (void)_;
+      reloadFromAssets();
+      m_needsAssetsReload = false;
+    }
   }
 
   if (!finishedState()) {

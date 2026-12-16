@@ -6,7 +6,7 @@
 #include "StarRenderer.hpp"
 
 namespace Star {
-  int runMainApplication(ApplicationUPtr application, StringList cmdLineArgs);
+int runMainApplication(ApplicationUPtr application, StringList cmdLineArgs);
 }
 
 #if defined STAR_SYSTEM_WINDOWS

@@ -41,7 +41,7 @@ public:
   virtual void processInput(InputEvent const& event);
 
   // Will be called at updateRate hz, or as close as possible.
-  virtual void update();
+  virtual void update(bool shiftHeld = false);
 
   // Will be called at updateRate hz, or more or less depending on settings and
   // performance.  update() is always prioritized over render().
@@ -71,6 +71,6 @@ inline RendererPtr const& Application::renderer() const {
   return m_renderer;
 }
 
-}
+} // namespace Star
 
 #endif
