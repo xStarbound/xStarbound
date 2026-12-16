@@ -716,12 +716,7 @@ void TitleScreen::reloadModsFromDisk() {
       auto updatedMods = m_modProfileManager->discoverMods(
           root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
       auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(updatedMods);
-      Maybe<String> activeCustomSlot;
-      if (auto activeProfile = m_modProfileManager->profileById(m_modProfileManager->activeProfileId())) {
-        if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
-          activeCustomSlot = activeProfile->customSaveSlot;
-      }
-      auto dirs = m_modProfileManager->resolveSaveDirectories(activeNonLocal, activeCustomSlot);
+      auto dirs = m_modProfileManager->resolveActiveSaveDirectories(activeNonLocal);
       m_onSaveSwap(dirs);
     }
 

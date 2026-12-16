@@ -40,13 +40,7 @@ void ClientApplication::initModProfileManager() {
   // Preserve existing saves under storage/player and storage/universe seamlessly on first run.
   m_modProfileManager->bindInitialLegacyCombination(initialNonLocalIds);
 
-  Maybe<String> activeCustomSlot;
-  if (auto activeProfile = m_modProfileManager->profileById(m_modProfileManager->activeProfileId())) {
-    if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
-      activeCustomSlot = activeProfile->customSaveSlot;
-  }
-
-  SaveDirectories dirs = m_modProfileManager->resolveSaveDirectories(initialNonLocalIds, activeCustomSlot);
+  SaveDirectories dirs = m_modProfileManager->resolveActiveSaveDirectories(initialNonLocalIds);
   m_activePlayerStorageDir = dirs.playerDirectory;
   m_activeUniverseStorageDir = dirs.universeDirectory;
 

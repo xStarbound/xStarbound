@@ -25,7 +25,9 @@ ModProfilesMenu::ModProfilesMenu(ModProfileManagerPtr profileManager, ApplyProfi
   reader.registerCallback("profileNameInput", [](Widget*) {});
   reader.registerCallback("collectionInput", [](Widget*) {});
   reader.registerCallback("saveCurrent", [this](Widget*) { saveCurrentProfile(); });
+  reader.registerCallback("renameProfile", [this](Widget*) { renameSelectedProfile(); });
   reader.registerCallback("loadProfile", [this](Widget*) { loadSelectedProfile(); });
+  reader.registerCallback("duplicateProfile", [this](Widget*) { duplicateSelectedProfile(); });
   reader.registerCallback("deleteProfile", [this](Widget*) { deleteSelectedProfile(); });
   reader.registerCallback("syncCollection", [this](Widget*) { syncSteamCollection(); });
   reader.registerCallback("toggleIsolateSaves", [this](Widget*) { toggleSaveIsolation(); });
@@ -35,7 +37,9 @@ ModProfilesMenu::ModProfilesMenu(ModProfileManagerPtr profileManager, ApplyProfi
   m_profileNameInput = fetchChild<TextBoxWidget>("profileNameInput");
   m_collectionInput = fetchChild<TextBoxWidget>("collectionInput");
   m_isolateSavesCheckbox = fetchChild<ButtonWidget>("isolateSavesCheckbox");
+  m_renameProfileButton = findChild<ButtonWidget>("renameProfileButton");
   m_loadProfileButton = fetchChild<ButtonWidget>("loadProfileButton");
+  m_duplicateProfileButton = findChild<ButtonWidget>("duplicateProfileButton");
   m_deleteProfileButton = fetchChild<ButtonWidget>("deleteProfileButton");
   m_profileInfoLabel = fetchChild<LabelWidget>("profileInfoLabel");
   m_statusLabel = fetchChild<LabelWidget>("statusLabel");
@@ -59,12 +63,13 @@ void ModProfilesMenu::update(float dt) {
   }
 }
 
-void ModProfilesMenu::refreshProfileList() {
+void ModProfilesMenu::refreshProfileList(Maybe<String> const& selectProfileId) {
   m_profileList->clear();
   m_profiles = m_profileManager->profiles();
   String activeId = m_profileManager->activeProfileId();
 
   size_t activeIdx = NPos;
+  size_t requestedIdx = NPos;
   for (size_t i = 0; i < m_profiles.size(); ++i) {
     auto const& p = m_profiles[i];
     auto item = m_profileList->addItem();
@@ -73,14 +78,17 @@ void ModProfilesMenu::refreshProfileList() {
       label = strf("^green;*^reset; {}", p.name);
       activeIdx = i;
     }
+    if (selectProfileId && p.id == *selectProfileId)
+      requestedIdx = i;
     if (p.steamCollectionId)
       label += " [Steam]";
     item->fetchChild<LabelWidget>("name")->setText(label);
   }
 
   m_lastSelectedIndex = NPos;
-  if (activeIdx != NPos)
-    m_profileList->setSelected(activeIdx);
+  size_t selectIdx = requestedIdx != NPos ? requestedIdx : activeIdx;
+  if (selectIdx != NPos)
+    m_profileList->setSelected(selectIdx);
   updateSelectedDetails();
 }
 
@@ -88,6 +96,10 @@ void ModProfilesMenu::updateSelectedDetails() {
   size_t selected = m_profileList->selectedItem();
   bool hasSelection = (selected != NPos && selected < m_profiles.size());
   m_loadProfileButton->setEnabled(hasSelection);
+  if (m_renameProfileButton)
+    m_renameProfileButton->setEnabled(hasSelection);
+  if (m_duplicateProfileButton)
+    m_duplicateProfileButton->setEnabled(hasSelection);
   m_deleteProfileButton->setEnabled(hasSelection);
 
   if (!hasSelection) {
@@ -95,7 +107,7 @@ void ModProfilesMenu::updateSelectedDetails() {
     auto allMods = m_profileManager->discoverMods(
         root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
     auto nonLocalIds = ModProfileManager::extractActiveNonLocalModIds(allMods);
-    auto dirs = m_profileManager->resolveSaveDirectories(nonLocalIds);
+    auto dirs = m_profileManager->resolveActiveSaveDirectories(nonLocalIds);
     size_t enabledCount = 0;
     for (auto const& m : allMods) {
       if (!m.isCore && m.enabled)
@@ -118,7 +130,7 @@ void ModProfilesMenu::updateSelectedDetails() {
     if (!localOnlySet.contains(id) && !m_profileManager->localOnlyOverride(id).value(false))
       nonLocalIds.append(id);
   }
-  SaveDirectories dirs = m_profileManager->resolveSaveDirectories(nonLocalIds, profile.customSaveSlot);
+  SaveDirectories dirs = m_profileManager->resolveProfileSaveDirectories(profile);
 
   String colInfo = profile.steamCollectionId ? strf("\nCollection: #{}", *profile.steamCollectionId) : "";
   String slotInfo = dirs.usesLegacyRoot ? "storage/ (legacy)" : strf("profiles/{}", dirs.combinationKey);
@@ -138,10 +150,12 @@ void ModProfilesMenu::saveCurrentProfile() {
       root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
 
   ModProfile profile;
-  if (auto existing = m_profileManager->profileByName(name))
+  if (auto existing = m_profileManager->profileByName(name)) {
     profile.id = existing->id;
-  else
+    profile.customSaveSlot = existing->customSaveSlot;
+  } else {
     profile.id = Uuid().hex();
+  }
 
   profile.name = name;
   profile.lastUsedEpoch = static_cast<int64_t>(Time::timeSinceEpoch());
@@ -150,22 +164,36 @@ void ModProfilesMenu::saveCurrentProfile() {
   if (auto colId = SteamWorkshopClient::parseWorkshopId(colRaw))
     profile.steamCollectionId = *colId;
 
-  for (auto const& mod : allMods) {
-    if (mod.isCore)
-      continue;
-    if (mod.enabled)
-      profile.enabledModIds.append(mod.id);
-    if (mod.isLocalOnly)
-      profile.localOnlyModIds.append(mod.id);
-  }
+  profile.enabledModIds = ModProfileManager::extractEnabledModIds(allMods);
+  profile.localOnlyModIds = ModProfileManager::extractLocalOnlyModIds(allMods);
 
   m_profileManager->upsertProfile(profile);
   m_profileManager->setActiveProfileId(profile.id);
   m_profileManager->setBootModSelection(profile.enabledModIds, root.disabledAssetSources());
   m_profileManager->save();
 
-  refreshProfileList();
+  refreshProfileList(profile.id);
   setStatus(strf("Saved '{}' ({} mods)", profile.name, profile.enabledModIds.size()));
+}
+
+void ModProfilesMenu::renameSelectedProfile() {
+  size_t selected = m_profileList->selectedItem();
+  if (selected == NPos || selected >= m_profiles.size())
+    return;
+
+  String newName = m_profileNameInput->getText().trim();
+  if (newName.empty()) {
+    setStatus("^orange;Enter a profile name first.");
+    return;
+  }
+
+  try {
+    auto renamed = m_profileManager->renameProfile(m_profiles[selected].id, newName);
+    refreshProfileList(renamed.id);
+    setStatus(strf("Renamed to '{}'", renamed.name));
+  } catch (std::exception const& e) {
+    setStatus(strf("^orange;{}", e.what()));
+  }
 }
 
 void ModProfilesMenu::loadSelectedProfile() {
@@ -204,6 +232,28 @@ void ModProfilesMenu::loadSelectedProfile() {
 
   refreshProfileList();
   setStatus(strf("Loaded '{}' in {:.0f}ms ({})", profile.name, reloadResult.totalElapsedMs, saveDirs.combinationKey));
+}
+
+void ModProfilesMenu::duplicateSelectedProfile() {
+  size_t selected = m_profileList->selectedItem();
+  if (selected == NPos || selected >= m_profiles.size())
+    return;
+
+  String sourceId = m_profiles[selected].id;
+  String requestedName = m_profileNameInput->getText().trim();
+  try {
+    auto res = m_profileManager->duplicateProfile(sourceId, requestedName);
+    refreshProfileList(res.profile.id);
+    if (res.copiedBytes >= 1024 * 1024) {
+      double mb = static_cast<double>(res.copiedBytes) / (1024.0 * 1024.0);
+      setStatus(strf("Duplicated '{}' ({} files, {:.1f} MB)", res.profile.name, res.copiedFiles, mb));
+    } else {
+      setStatus(strf("Duplicated '{}' ({} files)", res.profile.name, res.copiedFiles));
+    }
+  } catch (std::exception const& e) {
+    Logger::warn("ModProfilesMenu: Failed to duplicate save profile: {}", e.what());
+    setStatus(strf("^orange;{}", e.what()));
+  }
 }
 
 void ModProfilesMenu::deleteSelectedProfile() {
@@ -273,10 +323,12 @@ void ModProfilesMenu::syncSteamCollection() {
     profileName = strf("Steam Collection {}", *collectionId);
 
   ModProfile profile;
-  if (auto existing = m_profileManager->profileByName(profileName))
+  if (auto existing = m_profileManager->profileByName(profileName)) {
     profile.id = existing->id;
-  else
+    profile.customSaveSlot = existing->customSaveSlot;
+  } else {
     profile.id = Uuid().hex();
+  }
 
   profile.name = profileName;
   profile.steamCollectionId = *collectionId;
@@ -323,7 +375,7 @@ void ModProfilesMenu::toggleSaveIsolation() {
   auto allMods = m_profileManager->discoverMods(
       root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
   auto nonLocalIds = ModProfileManager::extractActiveNonLocalModIds(allMods);
-  auto dirs = m_profileManager->resolveSaveDirectories(nonLocalIds);
+  auto dirs = m_profileManager->resolveActiveSaveDirectories(nonLocalIds);
   if (m_onProfileApplied)
     m_onProfileApplied(ModProfile{}, dirs);
 

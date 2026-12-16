@@ -40,7 +40,8 @@ ModsMenu::ModsMenu(PaneManager* paneManager, ModProfileManagerPtr profileManager
   reader.registerCallback("toggleLocalOnly", bind(&ModsMenu::toggleSelectedLocalOnly, this));
   reader.registerCallback("toggleAllNonLocal", [this](Widget*) { toggleAllNonLocal(); });
   reader.registerCallback("toggleAllMods", [this](Widget*) { toggleAllMods(); });
-  reader.registerCallback("applybutton", bind(&ModsMenu::applyChanges, this));
+  reader.registerCallback("applybutton", [this](Widget*) { applyChanges(false); });
+  reader.registerCallback("applytosavebutton", [this](Widget*) { applyChanges(true); });
   reader.registerCallback("searchChanged", [this](Widget*) { onSearchChanged(); });
   reader.registerCallback("cycleSort", [this](Widget*) { cycleSortMode(); });
   reader.construct(assets->json("/interface/modsmenu/modsmenu.config:paneLayout"), this);
@@ -63,6 +64,7 @@ ModsMenu::ModsMenu(PaneManager* paneManager, ModProfileManagerPtr profileManager
   if (auto w = findChild<ButtonWidget>("toggleNonLocalButton")) m_toggleNonLocalButton = w;
   if (auto w = findChild<ButtonWidget>("toggleAllModsButton")) m_toggleAllModsButton = w;
   if (auto w = findChild<ButtonWidget>("applybutton")) m_applyButton = w;
+  if (auto w = findChild<ButtonWidget>("applyToSaveButton")) m_applyToSaveButton = w;
   m_workshopButton = fetchChild<ButtonWidget>("workshopbutton");
 
   auto linkLabel = fetchChild<LabelWidget>("linklabel");
@@ -84,6 +86,10 @@ ModsMenu::ModsMenu(PaneManager* paneManager, ModProfileManagerPtr profileManager
 
   if (m_applyButton)
     m_applyButton->setEnabled(false);
+  if (m_applyToSaveButton) {
+    m_applyToSaveButton->setVisibility((bool)m_profileManager);
+    m_applyToSaveButton->setEnabled(false);
+  }
 
   if (m_sortButton)
     m_sortButton->setText(sortModeCaption(m_sortMode));
@@ -147,8 +153,13 @@ void ModsMenu::layoutDynamicControls() {
       if (curY + btnH > listBottom - 4)
         targetY = std::max(8, std::min(workshopY, listBottom - btnH - 5));
       m_applyButton->setPosition({m_applyButton->position()[0], targetY});
+      int nextX = m_applyButton->position()[0] + btnW + 4;
+      if (m_applyToSaveButton && m_profileManager) {
+        m_applyToSaveButton->setPosition({nextX, targetY});
+        nextX += m_applyToSaveButton->size()[0] + 4;
+      }
       if (m_statusLabel)
-        m_statusLabel->setPosition({m_applyButton->position()[0] + btnW + 8, targetY + (btnH - 7) / 2});
+        m_statusLabel->setPosition({nextX + 4, targetY + (btnH - 7) / 2});
     } else if (m_statusLabel) {
       int targetY = std::max(10, std::min(workshopY + 4, listBottom - 12));
       m_statusLabel->setPosition({10, targetY});
@@ -207,7 +218,9 @@ void ModsMenu::show() {
 void ModsMenu::notifyFilesystemDirty() {
   if (m_applyButton)
     m_applyButton->setEnabled(true);
-  setStatus("^yellow;Mods changed on disk - click Apply to reload");
+  if (m_applyToSaveButton && m_profileManager)
+    m_applyToSaveButton->setEnabled(true);
+  setStatus("^yellow;Mods changed on disk - Apply or Apply to Save");
 }
 
 void ModsMenu::refreshModList() {
@@ -222,6 +235,8 @@ void ModsMenu::refreshModList() {
   m_hasPendingChanges = false;
   if (m_applyButton)
     m_applyButton->setEnabled(false);
+  if (m_applyToSaveButton)
+    m_applyToSaveButton->setEnabled(false);
 
   if (m_profileManager) {
     m_mods = m_profileManager->discoverMods(
@@ -256,8 +271,11 @@ void ModsMenu::refreshModList() {
 
   if (m_profileManager) {
     auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(m_mods);
-    auto dirs = m_profileManager->resolveSaveDirectories(activeNonLocal);
-    setStatus(strf("Save: {}", dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
+    auto dirs = m_profileManager->resolveActiveSaveDirectories(activeNonLocal);
+    if (auto activeProfile = m_profileManager->profileById(m_profileManager->activeProfileId()))
+      setStatus(strf("Save: {} ({})", activeProfile->name, dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
+    else
+      setStatus(strf("Save: {}", dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
   }
 }
 
@@ -469,8 +487,10 @@ void ModsMenu::toggleSelectedEnabled() {
   m_hasPendingChanges = true;
   if (m_applyButton)
     m_applyButton->setEnabled(true);
+  if (m_applyToSaveButton && m_profileManager)
+    m_applyToSaveButton->setEnabled(true);
   updateBulkToggleButtons();
-  setStatus("^yellow;Pending changes (click Apply)");
+  setStatus("^yellow;Pending: Apply (isolate) or Apply to Save");
 }
 
 void ModsMenu::updateBulkToggleButtons() {
@@ -539,7 +559,9 @@ void ModsMenu::toggleAllNonLocal() {
   m_hasPendingChanges = true;
   if (m_applyButton)
     m_applyButton->setEnabled(true);
-  setStatus(strf("^yellow;{} {} non-local mods (click Apply)", targetEnabled ? "Enabled" : "Disabled", changedCount));
+  if (m_applyToSaveButton && m_profileManager)
+    m_applyToSaveButton->setEnabled(true);
+  setStatus(strf("^yellow;{} {} non-local (Apply / Apply to Save)", targetEnabled ? "Enabled" : "Disabled", changedCount));
 }
 
 void ModsMenu::toggleAllMods() {
@@ -579,7 +601,9 @@ void ModsMenu::toggleAllMods() {
   m_hasPendingChanges = true;
   if (m_applyButton)
     m_applyButton->setEnabled(true);
-  setStatus(strf("^yellow;{} {} mods (click Apply)", targetEnabled ? "Enabled" : "Disabled", changedCount));
+  if (m_applyToSaveButton && m_profileManager)
+    m_applyToSaveButton->setEnabled(true);
+  setStatus(strf("^yellow;{} {} mods (Apply / Apply to Save)", targetEnabled ? "Enabled" : "Disabled", changedCount));
 }
 
 void ModsMenu::toggleSelectedLocalOnly() {
@@ -595,6 +619,10 @@ void ModsMenu::toggleSelectedLocalOnly() {
   mod.isLocalOnly = m_localOnlyCheckbox->isChecked();
   mod.localOnlyAutoDetected = false;
   m_profileManager->setLocalOnlyOverride(mod.id, mod.isLocalOnly);
+  if (auto activeProfile = m_profileManager->profileById(m_profileManager->activeProfileId())) {
+    activeProfile->localOnlyModIds = ModProfileManager::extractLocalOnlyModIds(m_mods);
+    m_profileManager->upsertProfile(*activeProfile);
+  }
   m_profileManager->save();
 
   if (auto item = m_modList->itemAt(selectedRow))
@@ -604,48 +632,69 @@ void ModsMenu::toggleSelectedLocalOnly() {
 
   // Immediately re-resolve save profile for the updated non-local mod set.
   auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(m_mods);
-  auto dirs = m_profileManager->resolveSaveDirectories(activeNonLocal);
+  auto dirs = m_profileManager->resolveActiveSaveDirectories(activeNonLocal);
   if (m_onSaveSwap)
     m_onSaveSwap(dirs);
   setStatus(strf("Local={} -> {}", mod.isLocalOnly ? "ON" : "OFF", dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
 }
 
-void ModsMenu::applyChanges() {
+void ModsMenu::applyChanges(bool keepCurrentSave) {
   auto& root = Root::singleton();
   try {
+    SaveDirectories beforeDirs;
+    if (keepCurrentSave && m_profileManager) {
+      auto beforeMods = m_profileManager->discoverMods(
+          root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
+      auto beforeNonLocal = ModProfileManager::extractActiveNonLocalModIds(beforeMods);
+      beforeDirs = m_profileManager->resolveActiveSaveDirectories(beforeNonLocal);
+    }
+
     auto reloadResult = root.setDisabledAssetSources(m_pendingDisabledPaths);
     m_hasPendingChanges = false;
     if (m_applyButton)
       m_applyButton->setEnabled(false);
+    if (m_applyToSaveButton)
+      m_applyToSaveButton->setEnabled(false);
 
     if (m_profileManager) {
       auto updatedMods = m_profileManager->discoverMods(
           root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
       auto enabledIds = ModProfileManager::extractEnabledModIds(updatedMods);
+      auto localOnlyIds = ModProfileManager::extractLocalOnlyModIds(updatedMods);
       auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(updatedMods);
 
-      // Keep activeProfileId (and any customSaveSlot) only if the non-local mod combination still matches it.
-      Maybe<String> activeCustomSlot;
-      if (auto activeProfile = m_profileManager->profileById(m_profileManager->activeProfileId())) {
-        StringSet profileLocalSet = StringSet::from(activeProfile->localOnlyModIds);
-        StringList profileNonLocal;
-        for (auto const& id : activeProfile->enabledModIds) {
-          if (!profileLocalSet.contains(id) && !m_profileManager->localOnlyOverride(id).value(false))
-            profileNonLocal.append(id);
+      SaveDirectories dirs;
+      String statusTarget;
+      if (keepCurrentSave) {
+        auto [updatedProfile, keptDirs] = m_profileManager->updateActiveSaveModList(
+            enabledIds, localOnlyIds, activeNonLocal, beforeDirs);
+        dirs = std::move(keptDirs);
+        statusTarget = strf("Save kept: {}", updatedProfile.name);
+      } else {
+        // Keep activeProfileId (and any customSaveSlot) only if the non-local mod combination still matches it.
+        Maybe<String> activeCustomSlot;
+        if (auto activeProfile = m_profileManager->profileById(m_profileManager->activeProfileId())) {
+          StringSet profileLocalSet = StringSet::from(activeProfile->localOnlyModIds);
+          StringList profileNonLocal;
+          for (auto const& id : activeProfile->enabledModIds) {
+            if (!profileLocalSet.contains(id) && !m_profileManager->localOnlyOverride(id).value(false))
+              profileNonLocal.append(id);
+          }
+          if (ModProfileManager::computeModCombinationKey(profileNonLocal) == ModProfileManager::computeModCombinationKey(activeNonLocal)) {
+            if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
+              activeCustomSlot = activeProfile->customSaveSlot;
+          } else {
+            m_profileManager->setActiveProfileId("");
+          }
         }
-        if (ModProfileManager::computeModCombinationKey(profileNonLocal) == ModProfileManager::computeModCombinationKey(activeNonLocal)) {
-          if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
-            activeCustomSlot = activeProfile->customSaveSlot;
-        } else {
-          m_profileManager->setActiveProfileId("");
-        }
+        dirs = m_profileManager->resolveSaveDirectories(activeNonLocal, activeCustomSlot);
+        statusTarget = dirs.usesLegacyRoot ? "default" : dirs.combinationKey;
       }
 
       // Persist the user's applied mod list so future boots load this exact list rather than all Steam subscriptions.
       m_profileManager->setBootModSelection(enabledIds, root.disabledAssetSources());
       m_profileManager->save();
 
-      auto dirs = m_profileManager->resolveSaveDirectories(activeNonLocal, activeCustomSlot);
       if (m_onSaveSwap)
         m_onSaveSwap(dirs);
       refreshModList();
@@ -653,7 +702,7 @@ void ModsMenu::applyChanges() {
           reloadResult.assetDelta.addedSources.size(),
           reloadResult.assetDelta.removedSources.size(),
           reloadResult.totalElapsedMs,
-          dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
+          statusTarget));
     } else {
       refreshModList();
       setStatus(strf("+{} / -{} in {:.0f}ms",

@@ -52,6 +52,14 @@ struct SaveDirectories {
   bool usesLegacyRoot = false;
 };
 
+// Result of duplicating a saved profile together with its player/universe save files.
+struct DuplicateProfileResult {
+  ModProfile profile;
+  SaveDirectories saveDirectories;
+  size_t copiedFiles = 0;
+  uint64_t copiedBytes = 0;
+};
+
 // Manages mod discovery, local-only vs gameplay mod classification, named modpacks/profiles,
 // Steam collection bindings, and deterministic per-mod-combination save directory resolution.
 class ModProfileManager {
@@ -95,11 +103,21 @@ public:
       StringList const& nonLocalModIds,
       Maybe<String> const& customSaveSlot = {}) const;
 
+  // Resolves save directories for the currently active profile (honoring any customSaveSlot)
+  // or falls back to resolving from activeNonLocalModIds when no profile is active.
+  SaveDirectories resolveActiveSaveDirectories(StringList const& activeNonLocalModIds) const;
+
+  // Resolves save directories for a specific saved profile.
+  SaveDirectories resolveProfileSaveDirectories(ModProfile const& profile) const;
+
   // Extracts active non-local canonical mod IDs from a list of discovered ModEntries.
   static StringList extractActiveNonLocalModIds(List<ModEntry> const& mods);
 
   // Extracts all active (enabled, non-core) canonical mod IDs from a list of discovered ModEntries.
   static StringList extractEnabledModIds(List<ModEntry> const& mods);
+
+  // Extracts all non-core local-only canonical mod IDs from a list of discovered ModEntries.
+  static StringList extractLocalOnlyModIds(List<ModEntry> const& mods);
 
   // Computes the set of source paths that should be disabled to match a desired set of enabled canonical mod IDs.
   static StringSet computeDisabledPathsForModIds(List<ModEntry> const& allMods, StringSet const& enabledModIds);
@@ -122,6 +140,20 @@ public:
   void setActiveProfileId(String const& id);
   void upsertProfile(ModProfile profile);
   bool deleteProfile(String const& id);
+
+  // Renames an existing profile in-place while preserving its ID, mod list, and customSaveSlot.
+  ModProfile renameProfile(String const& id, String const& newName);
+
+  // Duplicates a saved profile together with its player/universe save files into a new independent slot.
+  DuplicateProfileResult duplicateProfile(String const& sourceProfileId, Maybe<String> const& requestedName = {});
+
+  // Updates the active save/profile's mod list in-place so enabling/disabling mods keeps the
+  // current save directory instead of isolating into a new empty mod-combination save slot.
+  pair<ModProfile, SaveDirectories> updateActiveSaveModList(
+      StringList const& enabledModIds,
+      StringList const& localOnlyModIds,
+      StringList const& nonLocalModIds,
+      SaveDirectories const& currentSaveDirs);
 
   // Per-mod user overrides for local-only (client-side) classification.
   void setLocalOnlyOverride(String const& modId, bool localOnly);
