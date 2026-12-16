@@ -337,33 +337,45 @@ void TextPainter::addFont(FontPtr const& font, String const& name) {
 }
 
 void TextPainter::reloadFonts() {
-  m_fontTextureGroup.clearFonts();
-  m_fontTextureGroup.cleanup(0);
-  auto assets = Root::singleton().assets();
+  auto reloadImpl = [&]() {
+    m_fontTextureGroup.clearFonts();
+    m_fontTextureGroup.cleanup(0);
+    auto assets = Root::singleton().assets();
 
-  auto parseFontName = [](String const& path, String const& defaultName = "") -> String {
-    String name = AssetPath::filename(path);
-    name = name.substr(0, name.findLast("."));
-    return name.empty() ? defaultName : name;
+    auto parseFontName = [](String const& path, String const& defaultName = "") -> String {
+      String name = AssetPath::filename(path);
+      name = name.substr(0, name.findLast("."));
+      return name.empty() ? defaultName : name;
+    };
+
+    Json fontSettings = assets->json("/interface.config:font").optObject().value(JsonObject{});
+    String defaultFontPath = fontSettings.optString("defaultFont").value("/hobo.ttf");
+    String defaultName = m_defaultFontName = parseFontName(defaultFontPath, "hobo");
+    String fallbackFontPath = fontSettings.optString("fallbackFont").value("/font/unifont.ttf");
+    String fallbackName = parseFontName(fallbackFontPath, "unifont");
+    auto defaultFont = loadFont(defaultFontPath, defaultName);
+    auto fallbackFont = loadFont(fallbackFontPath, fallbackName);
+    for (auto& fontPath : assets->scanExtension("ttf")) {
+      auto font = assets->font(fontPath);
+      if (font == defaultFont)
+        continue;
+
+      String name = parseFontName(fontPath);
+      addFont(loadFont(fontPath, name), name);
+    }
+    m_fontTextureGroup.addFont(defaultFont, defaultName, true, false);
+    m_fontTextureGroup.addFont(fallbackFont, fallbackName, false, true);
   };
 
-  Json fontSettings = assets->json("/interface.config:font").optObject().value(JsonObject{});
-  String defaultFontPath = fontSettings.optString("defaultFont").value("/hobo.ttf");
-  String defaultName = m_defaultFontName = parseFontName(defaultFontPath, "hobo");
-  String fallbackFontPath = fontSettings.optString("fallbackFont").value("/font/unifont.ttf");
-  String fallbackName = parseFontName(fallbackFontPath, "unifont");
-  auto defaultFont = loadFont(defaultFontPath, defaultName);
-  auto fallbackFont = loadFont(fallbackFontPath, fallbackName);
-  for (auto& fontPath : assets->scanExtension("ttf")) {
-    auto font = assets->font(fontPath);
-    if (font == defaultFont)
-      continue;
-
-    String name = parseFontName(fontPath);
-    addFont(loadFont(fontPath, name), name);
+  // FezzedOne: A fallback for font loading errors.
+  try {
+    reloadImpl();
+  } catch (std::exception const& e) {
+    Logger::error("[xSB] TextPainter: Error loading fonts; loading only 'base' and 'xSBassets' as fallback: {}",
+        outputException(e, true));
+    Root::singleton().reload(true);
+    reloadImpl();
   }
-  m_fontTextureGroup.addFont(defaultFont, defaultName, true, false);
-  m_fontTextureGroup.addFont(fallbackFont, fallbackName, false, true);
 }
 
 void TextPainter::cleanup(int64_t timeout) {
@@ -555,7 +567,7 @@ FontPtr TextPainter::loadFont(String const& fontPath, Maybe<String> fontName) {
 
   auto assets = Root::singleton().assets();
 
-  // FezzedOne: Added support for this OpenStarboundism so it doesn't crash on load.
+  // FezzedOne: Added support for this OpenStarboundism so that encountering it doesn't unload mods on load.
   FontPtr font{};
   if (!fontPath.beginsWith("/")) {
     for (auto& fontPathToCheck : assets->scanExtension("ttf")) {
