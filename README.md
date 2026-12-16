@@ -237,6 +237,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Mouse Aim Camera](https://steamcommunity.com/sharedfiles/filedetails/?id=3817704664) and its [Chinese translation patch](https://steamcommunity.com/sharedfiles/filedetails/?id=3817720562) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [NamjeShipwright](https://github.com/namje0/namje_shipwright) — requires xStarbound, Asterbound or OpenStarbound.
 - [Natural Reactions](https://steamcommunity.com/sharedfiles/filedetails/?id=3827187927) — requires xStarbound, Asterbound, oSBM or OpenStarbound for asset preprocessing.
+- [Nearby Craft (Vanilla)](https://steamcommunity.com/sharedfiles/filedetails/?id=3856561564) and [Nearby Craft (FU)](https://steamcommunity.com/sharedfiles/filedetails/?id=3856562114) — the seamless crafting keybind requires xStarbound, Asterbound or OpenStarbound.
 - [Neki](https://steamcommunity.com/sharedfiles/filedetails/?id=2875605913) ([GitHub](https://github.com/hyperjuni/Neki)) and [Nekibound](https://steamcommunity.com/sharedfiles/filedetails/?id=2875605913) — head rotation no longer clips Neki ears in xStarbound as of v3.4.4.
 - [No Falling or Cascading Blocks](https://steamcommunity.com/sharedfiles/filedetails/?id=3795740702) — requires xStarbound, Asterbound, oSBM or OpenStarbound; is server-side. Be careful when exploring the Ruin with this mod installed!
 - [No Food Rotting](https://steamcommunity.com/sharedfiles/filedetails/?id=3484110634) — requires xStarbound, Asterbound, oSBM or OpenStarbound. Is client-side.
@@ -403,6 +404,7 @@ The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due 
 - [CosmicExt](https://steamcommunity.com/sharedfiles/filedetails/?id=3632179576) — this OpenStarbound mod's compiled Lua 5.3 bytecode (yes, all the scripts are bytecode!) is not compatible with xStarbound's Pluto interpreter for security reasons, and will log errors.
 - [Crafting Overhaul](https://steamcommunity.com/sharedfiles/filedetails/?id=3659637859) — OpenStarbound mod with the same author as CosmicExt. Also has compiled bytecode.
 - [Crew Band](https://steamcommunity.com/sharedfiles/filedetails/?id=3791721686) — not compatible with xStarbound because it depends on Asterbound/OpenStarbound/oSBM's NPC `songbook` callbacks _and_ retail-incompatible netcode (meaning an Asterbound or OpenStarbound server is _required_). Consider using xClient's retail-netcode-compatible multi-character support (optionally with xPlayer or This Squad of Mine) instead.
+- [Lexicon](https://steamcommunity.com/sharedfiles/filedetails/?id=3856791412) — OpenStarbound mod with the same author as CosmicExt. Also likely has compiled bytecode.
 - [Light Limiter](https://steamcommunity.com/sharedfiles/filedetails/?id=3470727854) — neither compatible with nor necessary on xStarbound for obvious reasons.
 - [NEONPUNK Title Screen [oSB]](https://steamcommunity.com/sharedfiles/filedetails/?id=3359876550) — partially incompatible with xStarbound.
 - [OpenStarbound Revert](https://steamcommunity.com/sharedfiles/filedetails/?id=3509533339) — ditto.
