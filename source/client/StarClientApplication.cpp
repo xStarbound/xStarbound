@@ -1002,62 +1002,64 @@ void ClientApplication::changeState(MainAppState newState, bool shiftHeld) {
       }
     }
 
-    m_cinematicOverlay->stop();
+    if (m_state >= MainAppState::Title) {
+      m_cinematicOverlay->stop();
 
-    initModProfileManager();
+      initModProfileManager();
 
-    m_playerStorage = make_shared<PlayerStorage>(m_activePlayerStorageDir);
-    m_statistics = make_shared<Statistics>(m_activePlayerStorageDir, appController()->statisticsService());
-    m_universeClient = make_shared<UniverseClient>(m_playerStorage, m_statistics);
+      m_playerStorage = make_shared<PlayerStorage>(m_activePlayerStorageDir);
+      m_statistics = make_shared<Statistics>(m_activePlayerStorageDir, appController()->statisticsService());
+      m_universeClient = make_shared<UniverseClient>(m_playerStorage, m_statistics);
 
-    m_universeClient->setLuaCallbacks("input", LuaBindings::makeInputCallbacks());
-    m_universeClient->setLuaCallbacks("voice", LuaBindings::makeVoiceCallbacks());
+      m_universeClient->setLuaCallbacks("input", LuaBindings::makeInputCallbacks());
+      m_universeClient->setLuaCallbacks("voice", LuaBindings::makeVoiceCallbacks());
 
-    // auto heldScriptPanes = makeObject<List<MainInterface::ScriptPaneInfo>>();
+      // auto heldScriptPanes = makeObject<List<MainInterface::ScriptPaneInfo>>();
 
-    m_universeClient->playerReloadPreCallback() = [&](bool resetInterface) {
-      if (!resetInterface)
-        return;
+      m_universeClient->playerReloadPreCallback() = [&](bool resetInterface) {
+        if (!resetInterface)
+          return;
 
-      // m_mainInterface->takeScriptPanes(*heldScriptPanes);
-      if (m_mainInterface)
-        m_mainInterface->clean();
-    };
+        // m_mainInterface->takeScriptPanes(*heldScriptPanes);
+        if (m_mainInterface)
+          m_mainInterface->clean();
+      };
 
-    m_universeClient->playerReloadCallback() = [&](bool resetInterface) {
-      // auto paneManager = m_mainInterface->paneManager();
-      // if (auto inventory = paneManager->registeredPane<InventoryPane>(MainInterfacePanes::Inventory))
-      //   inventory->clearChangedSlots();
+      m_universeClient->playerReloadCallback() = [&](bool resetInterface) {
+        // auto paneManager = m_mainInterface->paneManager();
+        // if (auto inventory = paneManager->registeredPane<InventoryPane>(MainInterfacePanes::Inventory))
+        //   inventory->clearChangedSlots();
 
-      if (m_mainInterface && resetInterface) {
-        m_mainInterface->reset();
-        // m_mainInterface->reviveScriptPanes(*heldScriptPanes);
-        // heldScriptPanes->clear();
-      }
-    };
+        if (m_mainInterface && resetInterface) {
+          m_mainInterface->reset();
+          // m_mainInterface->reviveScriptPanes(*heldScriptPanes);
+          // heldScriptPanes->clear();
+        }
+      };
 
-    m_mainMixer->setUniverseClient(m_universeClient);
-    m_titleScreen = make_shared<TitleScreen>(
-        m_playerStorage,
-        m_mainMixer->mixer(),
-        m_modProfileManager,
-        [this](SaveDirectories const& dirs) { switchSaveProfile(dirs); });
-    if (auto renderer = Application::renderer())
-      m_titleScreen->renderInit(renderer);
+      m_mainMixer->setUniverseClient(m_universeClient);
+      m_titleScreen = make_shared<TitleScreen>(
+          m_playerStorage,
+          m_mainMixer->mixer(),
+          m_modProfileManager,
+          [this](SaveDirectories const& dirs) { switchSaveProfile(dirs); });
+      if (auto renderer = Application::renderer())
+        m_titleScreen->renderInit(renderer);
 
-    // FezzedOne: Whoops. Need to do this *after* the title screen is loaded.
-    const String modsErrorString = "^orange;Mods were not loaded.^reset;\n\nCheck ^cyan;xclient.log^reset; for errors, and also check if ^gray;Shift^reset; was held at startup. You can use the mod manager to disable problematic mods and reload.";
+      // FezzedOne: Whoops. Need to do this *after* the title screen is loaded.
+      const String modsErrorString = "^orange;Mods were not loaded.^reset;\n\nCheck ^cyan;xclient.log^reset; for errors, and also check if ^gray;Shift^reset; was held at startup. You can use the mod manager to disable problematic mods and reload.";
 
-    auto assets = m_root->assets();
-    if (assets->settings().loadedOnlyBase && m_errorScreen) {
-      try {
-        Maybe<String> localisedString;
-        if (assets->assetExists("/interface/xsb/localization.config"))
-          localisedString = assets->json("/interface/xsb/localization.config").optString("modsNotLoadedWarning");
-        m_errorScreen->setMessage(localisedString ? *localisedString : modsErrorString);
-      } catch (std::exception const& e) {
-        Logger::error("[xSB] Error occurred while loading localisation string, using fallback: {}", outputException(e, true));
-        m_errorScreen->setMessage(modsErrorString);
+      auto assets = m_root->assets();
+      if (assets->settings().loadedOnlyBase && m_errorScreen) {
+        try {
+          Maybe<String> localisedString;
+          if (assets->assetExists("/interface/xsb/localization.config"))
+            localisedString = assets->json("/interface/xsb/localization.config").optString("modsNotLoadedWarning");
+          m_errorScreen->setMessage(localisedString ? *localisedString : modsErrorString);
+        } catch (std::exception const& e) {
+          Logger::error("[xSB] Error occurred while loading localisation string, using fallback: {}", outputException(e, true));
+          m_errorScreen->setMessage(modsErrorString);
+        }
       }
     }
   }
