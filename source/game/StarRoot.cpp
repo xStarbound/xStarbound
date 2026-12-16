@@ -339,10 +339,8 @@ void Root::reload(bool baseOnly) {
   }
 
   // FezzedOne: Tell listeners to get only base assets if they load assets.
-  if (baseOnly) {
-    volatile bool _ = setBaseOnly(true);
-    (void)_;
-  }
+  volatile bool _ = setBaseOnly(baseOnly);
+  (void)_;
 
   m_reloadListeners.trigger();
 }

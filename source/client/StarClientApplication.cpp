@@ -259,7 +259,8 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
     Logger::error("[xSB] ClientApplication: Failed to load '/client.config' on startup; reloading with only 'base' and 'xSBassets' loaded: {}",
         outputException(e, true));
     GameObjectRegistry::cleanUpRegistry();
-    auto assets = m_root->assets(true);
+    m_root->reload(true);
+    auto assets = m_root->assets();
     appController->setApplicationTitle(assets->json("/client.config:windowTitle").toString());
     appController->setMaxFrameSkip(assets->json("/client.config:maxFrameSkip").toUInt());
     appController->setUpdateTrackWindow(assets->json("/client.config:updateTrackWindow").toFloat());
@@ -871,29 +872,41 @@ void ClientApplication::changeState(MainAppState newState, bool shiftHeld) {
 
   if (newState == MainAppState::Mods) {
     try {
+      if (shiftHeld) {
+        GameObjectRegistry::cleanUpRegistry();
+        m_root->reload(true);
+      }
       m_cinematicOverlay->load(m_root->assets()->json("/cinematics/mods/modloading.cinematic"));
     } catch (std::exception const& e) {
-      Logger::error("[xSB] ClientApplication: Failed to load mod loading cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
-          outputException(e, true));
-      GameObjectRegistry::cleanUpRegistry();
-      m_cinematicOverlay->load(m_root->assets(true)->json("/cinematics/mods/modloading.cinematic"));
+      if (shiftHeld) throw;
+      else {
+        Logger::error("[xSB] ClientApplication: Failed to load mod loading cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
+            outputException(e, true));
+        GameObjectRegistry::cleanUpRegistry();
+        m_root->reload(true);
+        m_cinematicOverlay->load(m_root->assets()->json("/cinematics/mods/modloading.cinematic"));
+      }
     }
   }
   if (newState == MainAppState::Splash) {
     try {
-      m_cinematicOverlay->load(m_root->assets(shiftHeld)->json("/cinematics/splash.cinematic"));
-    } catch (std::exception const& e) {
-      Logger::error("[xSB] ClientApplication: Failed to load splash cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
-          outputException(e, true));
-      GameObjectRegistry::cleanUpRegistry();
-      m_cinematicOverlay->load(m_root->assets(true)->json("/cinematics/splash.cinematic"));
-    }
-    if (shiftHeld) {
+      if (shiftHeld) {
+        GameObjectRegistry::cleanUpRegistry();
+        m_root->reload(true);
+      }
+      m_cinematicOverlay->load(m_root->assets()->json("/cinematics/splash.cinematic"));
       Logger::warn("[xSB] ClientApplication: Shift key held at startup; disabling all asset sources / mods and loading only 'base' and 'xSBassets'");
-      GameObjectRegistry::cleanUpRegistry();
+    } catch (std::exception const& e) {
+      if (shiftHeld) throw;
+      else {
+        Logger::error("[xSB] ClientApplication: Failed to load splash cinematic; reloading with only 'base' and 'xSBassets' loaded: {}",
+            outputException(e, true));
+        GameObjectRegistry::cleanUpRegistry();
+        m_root->reload(true);
+        m_cinematicOverlay->load(m_root->assets()->json("/cinematics/splash.cinematic"));
+      }
     }
-    m_root->reload(shiftHeld);
-    m_rootLoader = Thread::invoke("Async root loader", [this, shiftHeld]() {
+    m_rootLoader = Thread::invoke("Async root loader", [this]() {
       m_root->fullyLoad();
     });
   }

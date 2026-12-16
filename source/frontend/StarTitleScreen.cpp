@@ -243,8 +243,7 @@ void TitleScreen::update(float dt) {
       reloadFromAssets();
     } catch (std::exception const& e) {
       Logger::error("[xSB] TitleScreen: Exception caught reloading title screen, reloading again without mods (only 'base' and 'xSBassets'): {}", outputException(e, true));
-      volatile auto _ = Root::singleton().assets(true);
-      (void)_;
+      Root::singleton().reload(true);
       reloadFromAssets();
       m_needsAssetsReload = false;
     }
