@@ -2,6 +2,7 @@
 #include "StarAssets.hpp"
 #include "StarDirectoryAssetSource.hpp"
 #include "StarFile.hpp"
+#include "StarLocalization.hpp"
 #include "StarModDirectoryWatcher.hpp"
 #include "StarPackedAssetSource.hpp"
 #include "StarRoot.hpp"
@@ -386,4 +387,49 @@ sb.__xsb_test_invoke_active = true
   EXPECT_TRUE(patchedAfterUnload.getBool("smuggleChecked"));
   EXPECT_TRUE(patchedAfterUnload.get("unloadedMeta", Json()).isNull());
   EXPECT_FALSE(assets.assetExists("/should_not_exist_unloaded.json"));
+}
+
+TEST(GranularModHotloadTest, LocalizationConfigLookupAndSafeFallbacks) {
+  TempDirGuard tmp;
+
+  // 1. Missing localization.config -> returns fallback cleanly without throwing.
+  String emptyBase = tmp.sub("base_empty");
+  tmp.writeFile("base_empty/_metadata", R"({"name": "base"})");
+  auto assetsEmpty = make_shared<Assets>(makeTestAssetSettings(), StringList{emptyBase});
+  EXPECT_EQ(Localization::getString(assetsEmpty, "modsNotLoadedWarning", "fallback-warning"), "fallback-warning");
+  EXPECT_EQ(Localization::format(assetsEmpty, "modsMenu.saveStatusNamed", "Save: <name> (<slot>)",
+                {{"name", "Hero"}, {"slot", "slot_a"}}),
+      "Save: Hero (slot_a)");
+
+  // 2. Valid localized config with reordered tags + non-string value fallback.
+  String locBase = tmp.sub("base_loc");
+  tmp.writeFile("base_loc/_metadata", R"({"name": "base"})");
+  tmp.writeFile("base_loc/interface/xsb/localization.config", R"({
+    "modsNotLoadedWarning" : "Mods non charges",
+    "modsMenu" : {
+      "saveStatusNamed" : "(<slot>) Sauvegarde : <name>",
+      "badTypeKey" : 42
+    }
+  })");
+  auto assetsLoc = make_shared<Assets>(makeTestAssetSettings(), StringList{locBase});
+  EXPECT_EQ(Localization::getString(assetsLoc, "modsNotLoadedWarning", "fallback"), "Mods non charges");
+  EXPECT_EQ(Localization::format(assetsLoc, "modsMenu.saveStatusNamed", "Save: <name> (<slot>)",
+                {{"name", "Hero"}, {"slot", "slot_a"}}),
+      "(slot_a) Sauvegarde : Hero");
+  EXPECT_EQ(Localization::getString(assetsLoc, "modsMenu.badTypeKey", "safe-fallback"), "safe-fallback");
+  EXPECT_EQ(Localization::getString(assetsLoc, "modsMenu.missingKey", "missing-fallback"), "missing-fallback");
+
+  // 3. Malformed JSON in localization.config -> logs error and falls back cleanly without throwing!
+  String brokenBase = tmp.sub("base_broken");
+  tmp.writeFile("base_broken/_metadata", R"({"name": "base"})");
+  tmp.writeFile("base_broken/interface/xsb/localization.config", R"({ broken json !!!)");
+  auto assetsBroken = make_shared<Assets>(makeTestAssetSettings(), StringList{brokenBase});
+  EXPECT_EQ(Localization::getString(assetsBroken, "modsNotLoadedWarning", "broken-fallback"), "broken-fallback");
+
+  // 4. loadedOnlyBase flag updates cleanly via setLoadedOnlyBase().
+  EXPECT_FALSE(assetsLoc->settings().loadedOnlyBase);
+  assetsLoc->setLoadedOnlyBase(true);
+  EXPECT_TRUE(assetsLoc->settings().loadedOnlyBase);
+  assetsLoc->setLoadedOnlyBase(false);
+  EXPECT_FALSE(assetsLoc->settings().loadedOnlyBase);
 }

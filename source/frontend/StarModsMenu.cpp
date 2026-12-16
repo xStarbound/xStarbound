@@ -7,6 +7,7 @@
 #include "StarImageWidget.hpp"
 #include "StarLabelWidget.hpp"
 #include "StarListWidget.hpp"
+#include "StarLocalization.hpp"
 #include "StarLogging.hpp"
 #include "StarPaneManager.hpp"
 #include "StarRoot.hpp"
@@ -84,17 +85,26 @@ ModsMenu::ModsMenu(PaneManager* paneManager, ModProfileManagerPtr profileManager
   linkLabel->setVisibility(hasDesktopService);
   copyLinkLabel->setVisibility(!hasDesktopService);
 
-  if (m_applyButton)
-    m_applyButton->setEnabled(false);
-  if (m_applyToSaveButton) {
-    m_applyToSaveButton->setVisibility((bool)m_profileManager);
-    m_applyToSaveButton->setEnabled(false);
+  bool loadedOnlyBase = assets && assets->settings().loadedOnlyBase;
+  if (m_applyButton) {
+    m_applyButton->setText(Localization::getString(assets, "modsMenu.applyButton", "Apply"));
+    m_applyButton->setEnabled(loadedOnlyBase);
   }
+  if (m_applyToSaveButton) {
+    m_applyToSaveButton->setText(Localization::getString(assets, "modsMenu.applyToSaveButton", "Apply to Save"));
+    m_applyToSaveButton->setVisibility((bool)m_profileManager);
+    m_applyToSaveButton->setEnabled(loadedOnlyBase && (bool)m_profileManager);
+  }
+  if (auto lbl = findChild<LabelWidget>("enabledLabel"))
+    lbl->setText(Localization::getString(assets, "modsMenu.enabledLabel", "Enabled"));
+  if (auto lbl = findChild<LabelWidget>("localOnlyLabel"))
+    lbl->setText(Localization::getString(assets, "modsMenu.localOnlyLabel", "Local Only"));
 
   if (m_sortButton)
     m_sortButton->setText(sortModeCaption(m_sortMode));
 
   if (m_searchInput) {
+    m_searchInput->setHint(Localization::getString(assets, "modsMenu.searchHint", "Search mods..."));
     m_searchInput->setOnEscapeKeyCallback([this](Widget*) {
       if (!m_searchInput->getText().empty())
         m_searchInput->setText("", true);
@@ -220,12 +230,16 @@ void ModsMenu::notifyFilesystemDirty() {
     m_applyButton->setEnabled(true);
   if (m_applyToSaveButton && m_profileManager)
     m_applyToSaveButton->setEnabled(true);
-  setStatus("^yellow;Mods changed on disk - Apply or Apply to Save");
+  setStatus(Localization::getString(
+      Root::singleton().assets(),
+      "modsMenu.modsChangedOnDisk",
+      "^yellow;Mods changed on disk - Apply or Apply to Save"));
 }
 
 void ModsMenu::refreshModList() {
   auto& root = Root::singleton();
   auto assets = root.assets();
+  bool loadedOnlyBase = assets && assets->settings().loadedOnlyBase;
 
   Maybe<String> previousSelectedPath;
   if (auto idx = selectedModIndex())
@@ -234,9 +248,9 @@ void ModsMenu::refreshModList() {
   m_pendingDisabledPaths = root.disabledAssetSources();
   m_hasPendingChanges = false;
   if (m_applyButton)
-    m_applyButton->setEnabled(false);
+    m_applyButton->setEnabled(loadedOnlyBase);
   if (m_applyToSaveButton)
-    m_applyToSaveButton->setEnabled(false);
+    m_applyToSaveButton->setEnabled(loadedOnlyBase && (bool)m_profileManager);
 
   if (m_profileManager) {
     m_mods = m_profileManager->discoverMods(
@@ -269,13 +283,25 @@ void ModsMenu::refreshModList() {
   rebuildVisibleList(previousSelectedPath);
   updateBulkToggleButtons();
 
-  if (m_profileManager) {
+  if (loadedOnlyBase) {
+    setStatus(Localization::getString(
+        assets, "modsMenu.modsNotLoadedStatus", "^orange;Mods not loaded - Apply or Apply to Save"));
+  } else if (m_profileManager) {
     auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(m_mods);
     auto dirs = m_profileManager->resolveActiveSaveDirectories(activeNonLocal);
-    if (auto activeProfile = m_profileManager->profileById(m_profileManager->activeProfileId()))
-      setStatus(strf("Save: {} ({})", activeProfile->name, dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
-    else
-      setStatus(strf("Save: {}", dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
+    String slotText = dirs.usesLegacyRoot
+        ? Localization::getString(assets, "modsMenu.defaultSaveName", "default")
+        : dirs.combinationKey;
+    if (auto activeProfile = m_profileManager->profileById(m_profileManager->activeProfileId())) {
+      setStatus(Localization::format(
+          assets,
+          "modsMenu.saveStatusNamed",
+          "Save: <name> (<slot>)",
+          {{"name", activeProfile->name}, {"slot", slotText}}));
+    } else {
+      setStatus(Localization::format(
+          assets, "modsMenu.saveStatusSlot", "Save: <slot>", {{"slot", slotText}}));
+    }
   }
 }
 
@@ -380,15 +406,16 @@ void ModsMenu::cycleSortMode() {
 }
 
 String ModsMenu::sortModeCaption(SortMode mode) {
+  auto assets = Root::singleton().assets();
   switch (mode) {
     case SortMode::Default:
-      return "Default";
+      return Localization::getString(assets, "modsMenu.sortDefault", "Default");
     case SortMode::Name:
-      return "Name A-Z";
+      return Localization::getString(assets, "modsMenu.sortName", "Name A-Z");
     case SortMode::Author:
-      return "Author";
+      return Localization::getString(assets, "modsMenu.sortAuthor", "Author");
   }
-  return "Default";
+  return Localization::getString(assets, "modsMenu.sortDefault", "Default");
 }
 
 Maybe<size_t> ModsMenu::selectedModIndex() const {
@@ -402,10 +429,15 @@ Maybe<size_t> ModsMenu::selectedModIndex() const {
 }
 
 String ModsMenu::formatModRowLabel(ModEntry const& mod) {
-  if (!mod.enabled)
-    return strf("^#888888;[OFF] {}^reset;", mod.friendlyName);
-  if (mod.isLocalOnly)
-    return strf("^#88ccff;[L]^reset; {}", mod.friendlyName);
+  auto assets = Root::singleton().assets();
+  if (!mod.enabled) {
+    return Localization::format(
+        assets, "modsMenu.rowOffFormat", "^#888888;[OFF] <name>^reset;", {{"name", mod.friendlyName}});
+  }
+  if (mod.isLocalOnly) {
+    return Localization::format(
+        assets, "modsMenu.rowLocalFormat", "^#88ccff;[L]^reset; <name>", {{"name", mod.friendlyName}});
+  }
   return mod.friendlyName;
 }
 
@@ -447,8 +479,13 @@ void ModsMenu::updateSelectionUi() {
   if (m_modPath) m_modPath->setText(mod.sourcePath);
 
   String desc = mod.description;
-  if (mod.workshopId)
-    desc = strf("[Steam Workshop #{}]\n{}", *mod.workshopId, desc);
+  if (mod.workshopId) {
+    desc = Localization::format(
+        Root::singleton().assets(),
+        "modsMenu.workshopHeaderFormat",
+        "[Steam Workshop #<id>]\n<description>",
+        {{"id", *mod.workshopId}, {"description", desc}});
+  }
   if (m_modDescription)
     m_modDescription->setText(desc);
 
@@ -490,7 +527,8 @@ void ModsMenu::toggleSelectedEnabled() {
   if (m_applyToSaveButton && m_profileManager)
     m_applyToSaveButton->setEnabled(true);
   updateBulkToggleButtons();
-  setStatus("^yellow;Pending: Apply (isolate) or Apply to Save");
+  setStatus(Localization::getString(
+      Root::singleton().assets(), "modsMenu.pendingChanges", "^yellow;Pending: Apply (isolate) or Apply to Save"));
 }
 
 void ModsMenu::updateBulkToggleButtons() {
@@ -512,13 +550,18 @@ void ModsMenu::updateBulkToggleButtons() {
     }
   }
 
+  auto assets = Root::singleton().assets();
   if (m_toggleNonLocalButton) {
     m_toggleNonLocalButton->setEnabled(anyNonLocalExists);
-    m_toggleNonLocalButton->setText(anyNonLocalEnabled ? "Non-Local: Off" : "Non-Local: On");
+    m_toggleNonLocalButton->setText(anyNonLocalEnabled
+            ? Localization::getString(assets, "modsMenu.toggleNonLocalOff", "Non-Local: Off")
+            : Localization::getString(assets, "modsMenu.toggleNonLocalOn", "Non-Local: On"));
   }
   if (m_toggleAllModsButton) {
     m_toggleAllModsButton->setEnabled(anyModExists);
-    m_toggleAllModsButton->setText(anyModEnabled ? "All Mods: Off" : "All Mods: On");
+    m_toggleAllModsButton->setText(anyModEnabled
+            ? Localization::getString(assets, "modsMenu.toggleAllModsOff", "All Mods: Off")
+            : Localization::getString(assets, "modsMenu.toggleAllModsOn", "All Mods: On"));
   }
 }
 
@@ -561,7 +604,10 @@ void ModsMenu::toggleAllNonLocal() {
     m_applyButton->setEnabled(true);
   if (m_applyToSaveButton && m_profileManager)
     m_applyToSaveButton->setEnabled(true);
-  setStatus(strf("^yellow;{} {} non-local (Apply / Apply to Save)", targetEnabled ? "Enabled" : "Disabled", changedCount));
+  auto assets = Root::singleton().assets();
+  setStatus(targetEnabled
+          ? Localization::format(assets, "modsMenu.pendingNonLocalEnabled", "^yellow;Enabled <count> non-local (Apply / Apply to Save)", {{"count", toString(changedCount)}})
+          : Localization::format(assets, "modsMenu.pendingNonLocalDisabled", "^yellow;Disabled <count> non-local (Apply / Apply to Save)", {{"count", toString(changedCount)}}));
 }
 
 void ModsMenu::toggleAllMods() {
@@ -603,7 +649,10 @@ void ModsMenu::toggleAllMods() {
     m_applyButton->setEnabled(true);
   if (m_applyToSaveButton && m_profileManager)
     m_applyToSaveButton->setEnabled(true);
-  setStatus(strf("^yellow;{} {} mods (Apply / Apply to Save)", targetEnabled ? "Enabled" : "Disabled", changedCount));
+  auto assets = Root::singleton().assets();
+  setStatus(targetEnabled
+          ? Localization::format(assets, "modsMenu.pendingAllEnabled", "^yellow;Enabled <count> mods (Apply / Apply to Save)", {{"count", toString(changedCount)}})
+          : Localization::format(assets, "modsMenu.pendingAllDisabled", "^yellow;Disabled <count> mods (Apply / Apply to Save)", {{"count", toString(changedCount)}}));
 }
 
 void ModsMenu::toggleSelectedLocalOnly() {
@@ -635,7 +684,13 @@ void ModsMenu::toggleSelectedLocalOnly() {
   auto dirs = m_profileManager->resolveActiveSaveDirectories(activeNonLocal);
   if (m_onSaveSwap)
     m_onSaveSwap(dirs);
-  setStatus(strf("Local={} -> {}", mod.isLocalOnly ? "ON" : "OFF", dirs.usesLegacyRoot ? "default" : dirs.combinationKey));
+  auto assets = Root::singleton().assets();
+  String slotText = dirs.usesLegacyRoot
+      ? Localization::getString(assets, "modsMenu.defaultSaveName", "default")
+      : dirs.combinationKey;
+  setStatus(mod.isLocalOnly
+          ? Localization::format(assets, "modsMenu.localOnlyToggledOn", "Local=ON -> <slot>", {{"slot", slotText}})
+          : Localization::format(assets, "modsMenu.localOnlyToggledOff", "Local=OFF -> <slot>", {{"slot", slotText}}));
 }
 
 void ModsMenu::applyChanges(bool keepCurrentSave) {
@@ -651,10 +706,12 @@ void ModsMenu::applyChanges(bool keepCurrentSave) {
 
     auto reloadResult = root.setDisabledAssetSources(m_pendingDisabledPaths);
     m_hasPendingChanges = false;
+    auto assets = root.assets();
+    bool loadedOnlyBase = assets && assets->settings().loadedOnlyBase;
     if (m_applyButton)
-      m_applyButton->setEnabled(false);
+      m_applyButton->setEnabled(loadedOnlyBase);
     if (m_applyToSaveButton)
-      m_applyToSaveButton->setEnabled(false);
+      m_applyToSaveButton->setEnabled(loadedOnlyBase && (bool)m_profileManager);
 
     if (m_profileManager) {
       auto updatedMods = m_profileManager->discoverMods(
@@ -669,7 +726,8 @@ void ModsMenu::applyChanges(bool keepCurrentSave) {
         auto [updatedProfile, keptDirs] = m_profileManager->updateActiveSaveModList(
             enabledIds, localOnlyIds, activeNonLocal, beforeDirs);
         dirs = std::move(keptDirs);
-        statusTarget = strf("Save kept: {}", updatedProfile.name);
+        statusTarget = Localization::format(
+            assets, "modsMenu.saveKeptTarget", "Save kept: <name>", {{"name", updatedProfile.name}});
       } else {
         // Keep activeProfileId (and any customSaveSlot) only if the non-local mod combination still matches it.
         Maybe<String> activeCustomSlot;
@@ -688,7 +746,9 @@ void ModsMenu::applyChanges(bool keepCurrentSave) {
           }
         }
         dirs = m_profileManager->resolveSaveDirectories(activeNonLocal, activeCustomSlot);
-        statusTarget = dirs.usesLegacyRoot ? "default" : dirs.combinationKey;
+        statusTarget = dirs.usesLegacyRoot
+            ? Localization::getString(assets, "modsMenu.defaultSaveName", "default")
+            : dirs.combinationKey;
       }
 
       // Persist the user's applied mod list so future boots load this exact list rather than all Steam subscriptions.
@@ -698,17 +758,23 @@ void ModsMenu::applyChanges(bool keepCurrentSave) {
       if (m_onSaveSwap)
         m_onSaveSwap(dirs);
       refreshModList();
-      setStatus(strf("+{} / -{} in {:.0f}ms ({})",
-          reloadResult.assetDelta.addedSources.size(),
-          reloadResult.assetDelta.removedSources.size(),
-          reloadResult.totalElapsedMs,
-          statusTarget));
+      setStatus(Localization::format(
+          root.assets(),
+          "modsMenu.appliedWithSave",
+          "+<added> / -<removed> in <ms>ms (<target>)",
+          {{"added", toString(reloadResult.assetDelta.addedSources.size())},
+              {"removed", toString(reloadResult.assetDelta.removedSources.size())},
+              {"ms", strf("{:.0f}", reloadResult.totalElapsedMs)},
+              {"target", statusTarget}}));
     } else {
       refreshModList();
-      setStatus(strf("+{} / -{} in {:.0f}ms",
-          reloadResult.assetDelta.addedSources.size(),
-          reloadResult.assetDelta.removedSources.size(),
-          reloadResult.totalElapsedMs));
+      setStatus(Localization::format(
+          root.assets(),
+          "modsMenu.appliedNoProfile",
+          "+<added> / -<removed> in <ms>ms",
+          {{"added", toString(reloadResult.assetDelta.addedSources.size())},
+              {"removed", toString(reloadResult.assetDelta.removedSources.size())},
+              {"ms", strf("{:.0f}", reloadResult.totalElapsedMs)}}));
     }
   } catch (std::exception const& e) {
     Logger::error("[xSB] ModsMenu: Granular mod reload failed, reloading again with only base and xStarbound assets: {}", e.what());
@@ -717,7 +783,12 @@ void ModsMenu::applyChanges(bool keepCurrentSave) {
     GameObjectRegistry::cleanUpRegistry();
     root.reload(true);
     root.fullyLoad();
-    setStatus("^red;Reload error (check log); mods not loaded");
+    if (m_applyButton)
+      m_applyButton->setEnabled(true);
+    if (m_applyToSaveButton && m_profileManager)
+      m_applyToSaveButton->setEnabled(true);
+    setStatus(Localization::getString(
+        root.assets(), "modsMenu.reloadError", "^red;Reload error (check log); mods not loaded"));
   }
 }
 
@@ -765,7 +836,7 @@ void ModsMenu::openWorkshop() {
     }
   } catch (std::exception const& e) {
     Logger::warn("ModsMenu: Failed to open Steam Workshop: {}", e.what());
-    setStatus("^red;Failed to open Workshop");
+    setStatus(Localization::getString(Root::singleton().assets(), "modsMenu.failedOpenWorkshop", "^red;Failed to open Workshop"));
   }
 }
 

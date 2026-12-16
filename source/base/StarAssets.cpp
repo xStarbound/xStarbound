@@ -596,6 +596,11 @@ Assets::Settings Assets::settings() const {
   return m_settings;
 }
 
+void Assets::setLoadedOnlyBase(bool loadedOnlyBase) {
+  MutexLocker assetsLocker(m_assetsMutex);
+  m_settings.loadedOnlyBase = loadedOnlyBase;
+}
+
 StringList Assets::assetSources() const {
   MutexLocker assetsLocker(m_assetsMutex);
   return m_assetSources;

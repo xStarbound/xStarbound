@@ -213,6 +213,8 @@ public:
   bool filesystemDirty() const;
   void clearFilesystemDirty();
 
+  void setLoadedOnlyBase(bool loadedOnlyBase);
+
   // Returns a list of all the asset patch sources used by an asset.
   StringList assetPatchSources(String const& path) const;
 

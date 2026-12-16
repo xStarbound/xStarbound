@@ -4,6 +4,7 @@
 #include "StarEncode.hpp"
 #include "StarFile.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarLocalization.hpp"
 #include "StarLogging.hpp"
 #include "StarPackedAssetSource.hpp"
 #include "StarRoot.hpp"
@@ -676,18 +677,19 @@ bool ModProfileManager::deleteProfile(String const& id) {
 ModProfile ModProfileManager::renameProfile(String const& id, String const& newName) {
   String trimmed = newName.trim();
   if (trimmed.empty())
-    throw StarException("Enter a profile name first");
+    throw StarException(Localization::getString("modProfilesMenu.enterNameFirst", "Enter a profile name first.").utf8());
 
   ModProfile* target = nullptr;
   for (auto& p : m_profiles) {
     if (p.id == id) {
       target = &p;
     } else if (p.name.equalsIgnoreCase(trimmed)) {
-      throw StarException(strf("Profile '{}' already exists", trimmed));
+      throw StarException(Localization::format(
+          "modProfilesMenu.errorProfileAlreadyExists", "Profile '<name>' already exists", {{"name", trimmed}}).utf8());
     }
   }
   if (!target)
-    throw StarException("Selected profile not found");
+    throw StarException(Localization::getString("modProfilesMenu.errorProfileNotFound", "Selected profile not found").utf8());
 
   target->name = trimmed;
   target->lastUsedEpoch = static_cast<int64_t>(Time::timeSinceEpoch());
@@ -708,10 +710,13 @@ ModProfile ModProfileManager::renameProfile(String const& id, String const& newN
 DuplicateProfileResult ModProfileManager::duplicateProfile(String const& sourceProfileId, Maybe<String> const& requestedName) {
   auto sourceProfile = profileById(sourceProfileId);
   if (!sourceProfile)
-    throw StarException("Source profile not found");
+    throw StarException(Localization::getString("modProfilesMenu.errorSourceNotFound", "Source profile not found").utf8());
 
-  if (!m_saveIsolationEnabled)
-    throw StarException("Enable 'Isolate saves per mod combo' first to duplicate saves");
+  if (!m_saveIsolationEnabled) {
+    throw StarException(Localization::getString(
+        "modProfilesMenu.errorEnableIsolationToDuplicate",
+        "Enable 'Isolate saves per mod combo' first to duplicate saves").utf8());
+  }
 
   StringSet localOnlySet = StringSet::from(sourceProfile->localOnlyModIds);
   StringList srcNonLocalIds;
@@ -728,12 +733,13 @@ DuplicateProfileResult ModProfileManager::duplicateProfile(String const& sourceP
     newName = trimmedReq;
   } else {
     String baseName = (!trimmedReq.empty() && !trimmedReq.equalsIgnoreCase(sourceProfile->name)) ? trimmedReq : sourceProfile->name;
-    String candidate = strf("{} (Copy)", baseName);
+    String candidate = Localization::format("modProfilesMenu.copyNameFormat", "<name> (Copy)", {{"name", baseName}});
     if (!profileByName(candidate)) {
       newName = candidate;
     } else {
       for (int n = 2; n < 1000; ++n) {
-        candidate = strf("{} (Copy {})", baseName, n);
+        candidate = Localization::format(
+            "modProfilesMenu.copyNameNumberedFormat", "<name> (Copy <n>)", {{"name", baseName}, {"n", toString(n)}});
         if (!profileByName(candidate)) {
           newName = candidate;
           break;
@@ -777,7 +783,9 @@ DuplicateProfileResult ModProfileManager::duplicateProfile(String const& sourceP
   SaveDirectories dstDirs = resolveSaveDirectories(srcNonLocalIds, chosenSlot);
   if (pathsOverlap(srcDirs.playerDirectory, dstDirs.playerDirectory)
       || pathsOverlap(srcDirs.universeDirectory, dstDirs.universeDirectory)) {
-    throw StarException("Refusing to duplicate save into an overlapping directory");
+    throw StarException(Localization::getString(
+        "modProfilesMenu.errorOverlappingSaveDir",
+        "Refusing to duplicate save into an overlapping directory").utf8());
   }
 
   String dstProfileRoot = File::relativeTo(profilesRoot, dstDirs.combinationKey);
@@ -835,15 +843,19 @@ pair<ModProfile, SaveDirectories> ModProfileManager::updateActiveSaveModList(
           : strf("@dir:{}", currentSaveDirs.combinationKey);
     }
   } else {
-    String baseName = currentSaveDirs.usesLegacyRoot ? String("Default Save") : String();
+    String baseName = currentSaveDirs.usesLegacyRoot
+        ? Localization::getString("modProfilesMenu.defaultSaveProfileName", "Default Save")
+        : String();
     if (baseName.empty()) {
       if (auto meta = m_combinationMetadata.ptr(currentSaveDirs.combinationKey)) {
         if (auto lbl = meta->optString("label"); lbl && !lbl->trim().empty())
           baseName = lbl->trim();
       }
     }
-    if (baseName.empty())
-      baseName = strf("Save ({})", currentSaveDirs.combinationKey);
+    if (baseName.empty()) {
+      baseName = Localization::format(
+          "modProfilesMenu.fallbackSaveProfileName", "Save (<slot>)", {{"slot", currentSaveDirs.combinationKey}});
+    }
 
     String uniqueName = baseName;
     if (profileByName(uniqueName)) {
