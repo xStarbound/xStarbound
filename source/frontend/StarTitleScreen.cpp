@@ -373,6 +373,7 @@ String TitleScreen::multiPlayerAddress() const {
 }
 
 void TitleScreen::setMultiPlayerAddress(String address) {
+  if (!m_multiPlayerMenu) return;
   m_multiPlayerMenu->fetchChild<TextBoxWidget>("address")->setText(address);
   m_connectionAddress = std::move(address);
 }
@@ -382,6 +383,7 @@ String TitleScreen::multiPlayerPort() const {
 }
 
 void TitleScreen::setMultiPlayerPort(String port) {
+  if (!m_multiPlayerMenu) return;
   m_multiPlayerMenu->fetchChild<TextBoxWidget>("port")->setText(port);
   m_connectionPort = std::move(port);
 }
@@ -391,6 +393,7 @@ String TitleScreen::multiPlayerAccount() const {
 }
 
 void TitleScreen::setMultiPlayerAccount(String account) {
+  if (!m_multiPlayerMenu) return;
   m_multiPlayerMenu->fetchChild<TextBoxWidget>("account")->setText(account);
   m_account = std::move(account);
 }
@@ -400,6 +403,7 @@ String TitleScreen::multiPlayerPassword() const {
 }
 
 void TitleScreen::setMultiPlayerPassword(String password) {
+  if (!m_multiPlayerMenu) return;
   m_multiPlayerMenu->fetchChild<TextBoxWidget>("password")->setText(password);
   m_password = std::move(password);
 }
@@ -737,8 +741,8 @@ void TitleScreen::reloadModsFromDisk() {
 RectF TitleScreen::modChangedBannerRect() const {
   Vec2F winIface = Vec2F(m_guiContext->windowSize()) / interfaceScale();
   String const& text = m_modChangedBannerText.empty()
-      ? String("Mods changed on disk - Click to Reload")
-      : m_modChangedBannerText;
+                           ? String("Mods changed on disk - Click to Reload")
+                           : m_modChangedBannerText;
   m_guiContext->setDefaultFont();
   m_guiContext->setFontSize(7);
   float const bannerW = std::max(198.0f, static_cast<float>(m_guiContext->stringWidth(text)) + 16.0f);
@@ -749,8 +753,8 @@ RectF TitleScreen::modChangedBannerRect() const {
 
 void TitleScreen::renderModChangedBanner() {
   String const& text = m_modChangedBannerText.empty()
-      ? String("Mods changed on disk - Click to Reload")
-      : m_modChangedBannerText;
+                           ? String("Mods changed on disk - Click to Reload")
+                           : m_modChangedBannerText;
   RectF rect = modChangedBannerRect();
   Vec4B borderColor = m_modChangedBannerHovered ? Vec4B(255, 224, 112, 245) : Vec4B(220, 170, 56, 230);
   Vec4B fillColor = m_modChangedBannerHovered ? Vec4B(48, 42, 24, 235) : Vec4B(28, 26, 22, 220);
