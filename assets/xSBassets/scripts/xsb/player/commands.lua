@@ -70,6 +70,7 @@ local function xsbGuide(subCommand)
             "^#f33;<xClient v" .. xsb.version() .. ">^reset;",
             "Run ^cyan;/xclient^reset; with one of the following for command help:",
             "^cyan;character^reset;, ^cyan;voice^reset;, ^cyan;server^reset;, ^cyan;misc^reset;",
+            "For a full list of supported commands, run ^cyan;/help^reset; in single-player.",
         }
         local guideText = ""
         for n, line in ipairs(guideTextLines) do
