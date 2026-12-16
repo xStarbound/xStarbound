@@ -96,6 +96,8 @@ public:
 #else
     bool releaseAssetFileHandles = false;
 #endif
+
+    bool loadedOnlyBase = false;
   };
 
   enum class AssetType {

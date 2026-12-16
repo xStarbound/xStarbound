@@ -86,6 +86,10 @@ int main(int argc, char** argv) {
           Logger::info("[xSB] Lua context isolation enabled. This may affect mod compatibility! Consider enabling \"legacySmuggling\" if mod scripts are throwing nil dereference errors or not functioning properly.");
       }
 
+      if (root->assets()->settings().loadedOnlyBase) {
+        throw StarException("Server not started due to asset loading error(s). Check above for errors related to asset loading and resolve them.");
+      }
+
       UniverseServerUPtr server = make_unique<UniverseServer>(root->toStoragePath("universe"));
       server->setListeningTcp(true);
       server->start();

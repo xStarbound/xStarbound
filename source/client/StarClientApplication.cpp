@@ -1004,6 +1004,21 @@ void ClientApplication::changeState(MainAppState newState, bool shiftHeld) {
 
     m_cinematicOverlay->stop();
 
+    const String modsErrorString = "^orange;Mods were not loaded.^reset;\n\nCheck ^cyan;xclient.log^reset; for errors, and also check if ^gray;Shift^reset; was held at startup. You can use the mod manager to disable problematic mods and reload.";
+
+    auto assets = m_root->assets();
+    if (assets->settings().loadedOnlyBase) {
+      try {
+        Maybe<String> localisedString;
+        if (assets->assetExists("/interface/xsb/localization.config"))
+          localisedString = assets->json("/interface/xsb/localization.config").optString("modsNotLoadedWarning");
+        setError(localisedString ? *localisedString : modsErrorString);
+      } catch (std::exception const& e) {
+        Logger::error("[xSB] Error occurred while loading localisation string, using fallback: {}", outputException(e, true));
+        setError(modsErrorString);
+      }
+    }
+
     initModProfileManager();
 
     m_playerStorage = make_shared<PlayerStorage>(m_activePlayerStorageDir);

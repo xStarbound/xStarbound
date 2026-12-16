@@ -494,6 +494,7 @@ AssetsConstPtr Root::assets(bool loadOnlyBase) {
         Assets::Settings effectiveSettings = m_settings.assetsSettings;
         if (releaseHandlesOverride)
           effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+        effectiveSettings.loadedOnlyBase = false;
 
         auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, disabledSources));
         Logger::info("Assets digest is {}", hexEncode(assets->digest()));
@@ -506,7 +507,8 @@ AssetsConstPtr Root::assets(bool loadOnlyBase) {
 
         if (releaseHandlesOverride)
           effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
-        m_baseOnly = false;
+        effectiveSettings.loadedOnlyBase = true;
+
         // FezzedOne: Allowed to throw a fatal exception here if loading only the base and xStarbound assets causes any issues.
         auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, StringSet{}, true));
         Logger::info("Assets digest is {}", hexEncode(assets->digest()));
@@ -520,6 +522,8 @@ AssetsConstPtr Root::assets(bool loadOnlyBase) {
 
       if (releaseHandlesOverride)
         effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+      effectiveSettings.loadedOnlyBase = true;
+
       // FezzedOne: Allowed to throw a fatal exception here if loading only the base and xStarbound assets causes any issues.
       auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, StringSet{}, true));
       Logger::info("Assets digest is {}", hexEncode(assets->digest()));
