@@ -666,9 +666,8 @@ void ModsMenu::applyChanges() {
     // FezzedOne: Implicitly forces a full, from-scratch reload if mods were loaded, but avoids redundancy if the base-assets-only reload
     // was already done.
     GameObjectRegistry::cleanUpRegistry();
-    volatile auto _ = root.assets(true);
-    (void)_;
-    root.fullyLoad(true);
+    root.reload(true);
+    root.fullyLoad();
     setStatus("^red;Reload error (check log); mods not loaded");
   }
 }

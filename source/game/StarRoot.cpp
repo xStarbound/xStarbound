@@ -209,7 +209,7 @@ Root::~Root() {
   s_singleton.store(nullptr);
 }
 
-void Root::reload() {
+void Root::reload(bool baseOnly) {
   ZoneScoped;
   Logger::info("Root: Reloading from disk");
 
@@ -336,6 +336,12 @@ void Root::reload() {
     m_assets.reset();
     m_configuration.reset();
     GameObjectRegistry::cleanUpRegistry();
+  }
+
+  // FezzedOne: Tell listeners to get only base assets if they load assets.
+  if (baseOnly) {
+    volatile bool _ = setBaseOnly(true);
+    (void)_;
   }
 
   m_reloadListeners.trigger();
@@ -469,22 +475,14 @@ AssetsConstPtr Root::assets(bool loadOnlyBase) {
   if (auto cfg = configuration())
     releaseHandlesOverride = cfg->get("releaseAssetFileHandles").optBool();
 
-  // FezzedOne: Ensures that if `loadOnlyBase` is enabled, xStarbound reloads only with the base assets from that point on.
-  // However, if `loadOnlyBase` is `false`, it doesn't automatically re-enable mods unless you explicitly fully or partially
-  // reload first.
-  if (loadOnlyBase && setBaseOnly(true)) {
-    try {
-      reload();
-    } catch (std::exception const& e) {
-      std::exception_ptr exception = std::current_exception();
-      volatile bool _ = setBaseOnly(false);
-      (void)_;
-      std::rethrow_exception(exception);
-    }
+  // FezzedOne: Sets `m_baseOnly` for this asset load to force mods to not be loaded. Flips back after `Assets` get loaded (or loading fails).
+  if (loadOnlyBase) {
+    volatile bool _ = setBaseOnly(true);
+    (void)_;
   }
 
-  return loadMemberFunction<Assets>(m_assets, m_assetsMutex, "Assets", [this, releaseHandlesOverride, loadOnlyBase]() {
-    if (!loadOnlyBase) {
+  return loadMemberFunction<Assets>(m_assets, m_assetsMutex, "Assets", [this, releaseHandlesOverride]() {
+    if (!m_baseOnly) {
       try {
         m_baseOnly = false;
         StringList assetDirectories = m_settings.assetDirectories;
@@ -503,21 +501,22 @@ AssetsConstPtr Root::assets(bool loadOnlyBase) {
         Logger::info("Assets digest is {}", hexEncode(assets->digest()));
         return assets;
       } catch (std::exception const& e) {
+        m_baseOnly = false;
         Logger::error("[xSB] Exception thrown while loading all assets, loading only 'base' and 'xSBassets': {}", outputException(e, true));
         StringList assetDirectories = m_settings.assetDirectories;
         Assets::Settings effectiveSettings = m_settings.assetsSettings;
 
         if (releaseHandlesOverride)
           effectiveSettings.releaseAssetFileHandles = *releaseHandlesOverride;
+        m_baseOnly = false;
         // FezzedOne: Allowed to throw a fatal exception here if loading only the base and xStarbound assets causes any issues.
         auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, StringSet{}, true));
         Logger::info("Assets digest is {}", hexEncode(assets->digest()));
-        m_baseOnly = true;
         return assets;
       }
     } else {
+      m_baseOnly = false;
       Logger::info("[xSB] Loading only 'base' and 'xSBassets'");
-      // m_baseOnly = true;
       StringList assetDirectories = m_settings.assetDirectories;
       Assets::Settings effectiveSettings = m_settings.assetsSettings;
 
@@ -526,7 +525,6 @@ AssetsConstPtr Root::assets(bool loadOnlyBase) {
       // FezzedOne: Allowed to throw a fatal exception here if loading only the base and xStarbound assets causes any issues.
       auto assets = make_shared<Assets>(effectiveSettings, scanForAssetSources(assetDirectories, StringSet{}, true));
       Logger::info("Assets digest is {}", hexEncode(assets->digest()));
-      m_baseOnly = true;
       return assets;
     }
   });

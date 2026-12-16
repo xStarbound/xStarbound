@@ -122,7 +122,9 @@ public:
   };
 
   // Clears existing Root members, allowing them to be loaded fresh from disk.
-  void reload();
+  // FezzedOne: `baseOnly` argument must be passed here to ensure it's always
+  // noticed before any listeners that might ask for `Root::assets` get invoked.
+  void reload(bool baseOnly = false);
 
   // Reloads with the given mod sources applied on top of the base mod source
   // specified in the settings.  Mods in the base mod source will override mods

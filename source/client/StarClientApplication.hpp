@@ -182,6 +182,7 @@ private:
   unsigned m_framesSkipped = 0;
 
   ListenerPtr m_reloadListener;
+  bool m_reloadFailed = false;
   bool m_errorScreenReloadPending = false;
   StringMap<PostProcessGroup> m_postProcessGroups;
   List<PostProcessLayer> m_postProcessLayers;

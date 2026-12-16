@@ -48,9 +48,8 @@ TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer,
     initModProfilesMenu();
   } catch (std::exception const& e) {
     Logger::error("[xSB] TitleScreen: Exception caught initialising title screen, reloading without mods (only 'base' and 'xSBassets'): {}", outputException(e, true));
-    volatile auto _ = Root::singleton().assets(true);
-    (void)_;
-    Root::singleton().fullyLoad(true);
+    Root::singleton().reload(true);
+    Root::singleton().fullyLoad();
     reloadFromAssets();
   }
 

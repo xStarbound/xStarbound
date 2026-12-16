@@ -888,20 +888,13 @@ void ClientApplication::changeState(MainAppState newState, bool shiftHeld) {
       GameObjectRegistry::cleanUpRegistry();
       m_cinematicOverlay->load(m_root->assets(true)->json("/cinematics/splash.cinematic"));
     }
+    if (shiftHeld) {
+      Logger::warn("[xSB] ClientApplication: Shift key held at startup; disabling all asset sources / mods and loading only 'base' and 'xSBassets'");
+      GameObjectRegistry::cleanUpRegistry();
+    }
+    m_root->reload(shiftHeld);
     m_rootLoader = Thread::invoke("Async root loader", [this, shiftHeld]() {
-      try {
-        if (shiftHeld)
-          Logger::warn("[xSB] ClientApplication: Shift key held at startup; disabling all asset sources / mods and loading only 'base' and 'xSBassets'");
-        m_root->reload();
-        m_root->fullyLoad(shiftHeld);
-      } catch (std::exception const& e) {
-        Logger::error("[xSB] ClientApplication: Failed to fully load assets and databases on startup; reloading with only 'base' and 'xSBassets' loaded: {}",
-            outputException(e, true));
-        GameObjectRegistry::cleanUpRegistry();
-        volatile auto _ = m_root->assets(true);
-        (void)_;
-        m_root->fullyLoad(true);
-      }
+      m_root->fullyLoad();
     });
   }
 
@@ -975,8 +968,26 @@ void ClientApplication::changeState(MainAppState newState, bool shiftHeld) {
   }
 
   if (oldState < MainAppState::Title && m_state >= MainAppState::Title) {
-    if (m_rootLoader)
-      m_rootLoader.finish();
+    if (m_rootLoader) {
+      try {
+        m_rootLoader.finish();
+        m_reloadFailed = false;
+      } catch (std::exception const& e) {
+        if (!m_reloadFailed) {
+          m_reloadFailed = true;
+          Logger::error("[xSB] ClientApplication: Failed to fully load assets and databases on startup; reloading with only 'base' and 'xSBassets' loaded: {}",
+              outputException(e, true));
+          GameObjectRegistry::cleanUpRegistry();
+          m_root->reload(true);
+          m_rootLoader = Thread::invoke("Async root loader (fallback)", [this]() {
+            m_root->fullyLoad();
+          });
+          m_state = MainAppState::Splash;
+        } else {
+          throw;
+        }
+      }
+    }
 
     m_cinematicOverlay->stop();
 
@@ -1252,11 +1263,11 @@ void ClientApplication::updateMods(float dt, bool shiftHeld) {
       auto configuration = m_root->configuration();
       auto assets = m_root->assets();
       if (reloadResult.assetDelta.addedSources.empty() || configuration->get("modsWarningShown").optBool().value()) {
-        changeState(MainAppState::Splash);
+        changeState(MainAppState::Splash, shiftHeld);
       } else {
         configuration->set("modsWarningShown", true);
         m_errorScreen->setMessage(assets->json("/interface.config:modsWarningMessage").toString());
-        changeState(MainAppState::ModsWarning);
+        changeState(MainAppState::ModsWarning, shiftHeld);
       }
       return;
     }
@@ -1291,7 +1302,7 @@ void ClientApplication::updateMods(float dt, bool shiftHeld) {
 
       if (modDirectories.empty()) {
         Logger::info("No subscribed Steam Workshop content");
-        changeState(MainAppState::Splash);
+        changeState(MainAppState::Splash, shiftHeld);
       } else {
         Logger::info("Reloading to include all Steam Workshop content");
         Root::singleton().reloadWithMods(modDirectories);
@@ -1300,24 +1311,27 @@ void ClientApplication::updateMods(float dt, bool shiftHeld) {
         auto assets = m_root->assets();
 
         if (configuration->get("modsWarningShown").optBool().value()) {
-          changeState(MainAppState::Splash);
+          changeState(MainAppState::Splash, shiftHeld);
         } else {
           configuration->set("modsWarningShown", true);
           m_errorScreen->setMessage(assets->json("/interface.config:modsWarningMessage").toString());
-          changeState(MainAppState::ModsWarning);
+          changeState(MainAppState::ModsWarning, shiftHeld);
         }
       }
     }
   } else {
     if (ugcService)
       Logger::info("Skipping Steam workshop content");
-    changeState(MainAppState::Splash);
+    changeState(MainAppState::Splash, shiftHeld);
   }
 }
 
 void ClientApplication::updateModsWarning(float dt, bool shiftHeld) {
-  if (m_errorScreen->accepted())
-    changeState(MainAppState::Splash);
+  if (m_errorScreen->accepted() || shiftHeld) {
+    if (shiftHeld && !m_errorScreen->accepted())
+      m_root->configuration()->set("modsWarningShown", false);
+    changeState(MainAppState::Splash, shiftHeld);
+  }
 }
 
 void ClientApplication::updateSplash(float dt) {
