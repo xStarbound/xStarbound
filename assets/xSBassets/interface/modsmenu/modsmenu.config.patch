@@ -111,10 +111,23 @@
       "position" : [10, 16]
     },
 
+    "applyToSaveButton" : {
+      "type" : "button",
+      "callback" : "applytosavebutton",
+      "caption" : "Apply to Save",
+      "fontSize" : 7,
+      "base" : "/interface/xsb/modprofiles/btn86.png",
+      "hover" : "/interface/xsb/modprofiles/btn86hover.png",
+      "pressed" : "/interface/xsb/modprofiles/btn86press.png",
+      "disabledImage" : "/interface/xsb/modprofiles/btn86disabled.png",
+      "pressedOffset" : [0, -1],
+      "position" : [76, 16]
+    },
+
     "statuslabel" : {
       "type" : "label",
       "value" : "",
-      "position" : [78, 20],
+      "position" : [168, 20],
       "hAnchor" : "left",
       "vAnchor" : "bottom",
       "fontSize" : 7,

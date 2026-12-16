@@ -131,6 +131,7 @@ add_library(star_game_main STATIC
         StarLiquidTypes.hpp
         StarLiquidsDatabase.cpp
         StarLiquidsDatabase.hpp
+        StarLocalization.hpp
         StarMaterialDatabase.cpp
         StarMaterialDatabase.hpp
         StarMaterialRenderProfile.cpp

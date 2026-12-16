@@ -165,6 +165,7 @@ Root::GranularReloadResult Root::reloadModsGranular(
   StringList resolvedSources = scanForAssetSources(scanDirectories, disabledCopy, disableAll);
 
   result.assetDelta = currentAssets->applySourceDelta(resolvedSources, checkFilesystem);
+  currentAssets->setLoadedOnlyBase(disableAll);
   if (result.assetDelta.empty()) {
     result.totalElapsedMs = (Time::monotonicTime() - startSeconds) * 1000.0;
     return result;

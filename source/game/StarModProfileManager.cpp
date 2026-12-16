@@ -4,12 +4,16 @@
 #include "StarEncode.hpp"
 #include "StarFile.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarLocalization.hpp"
 #include "StarLogging.hpp"
 #include "StarPackedAssetSource.hpp"
 #include "StarRoot.hpp"
 #include "StarSha256.hpp"
 #include "StarSteamWorkshopClient.hpp"
 #include "StarTime.hpp"
+#include "StarUuid.hpp"
+
+#include <vector>
 
 namespace Star {
 
@@ -63,6 +67,81 @@ String sanitizeSlotName(String const& raw) {
   if (out.size() > 48)
     out.resize(48);
   return String(out);
+}
+
+StringList deduplicateModIds(StringList const& ids) {
+  StringList out;
+  StringSet seen;
+  for (auto const& id : ids) {
+    if (!id.empty() && !seen.contains(id)) {
+      seen.add(id);
+      out.append(id);
+    }
+  }
+  return out;
+}
+
+String normalizePathForCompare(String const& path) {
+  String cur = path;
+  StringList tail;
+  while (!cur.empty() && !File::exists(cur)) {
+    String base = File::baseName(cur);
+    String parent = File::dirName(cur);
+    if (parent == cur || base.empty())
+      break;
+    tail.append(base);
+    cur = parent;
+  }
+  String resolved = File::exists(cur) ? File::fullPath(cur) : cur;
+  for (size_t i = tail.size(); i > 0; --i)
+    resolved = File::relativeTo(resolved, tail[i - 1]);
+  resolved = resolved.replace("\\", "/").trimEnd("/");
+#ifdef STAR_SYSTEM_WINDOWS
+  resolved = resolved.toLower();
+#endif
+  return resolved;
+}
+
+bool pathsOverlap(String const& a, String const& b) {
+  String normA = normalizePathForCompare(a);
+  String normB = normalizePathForCompare(b);
+  if (normA == normB)
+    return true;
+  if (normA.beginsWith(normB + "/") || normB.beginsWith(normA + "/"))
+    return true;
+  return false;
+}
+
+void copyFileBuffered(String const& srcPath, String const& dstPath, uint64_t& copiedBytes) {
+  auto src = File::open(srcPath, IOMode::Read);
+  auto dst = File::open(dstPath, IOMode::Write | IOMode::Truncate);
+  std::vector<char> buffer(256 * 1024);
+  while (!src->atEnd()) {
+    size_t readLen = src->read(buffer.data(), buffer.size());
+    if (readLen == 0)
+      break;
+    dst->writeFull(buffer.data(), readLen);
+    copiedBytes += readLen;
+  }
+}
+
+void copyDirectoryRecursive(String const& srcDir, String const& dstDir, size_t& copiedFiles, uint64_t& copiedBytes) {
+  File::makeDirectoryRecursive(dstDir);
+  if (!File::isDirectory(srcDir))
+    return;
+
+  for (auto const& entry : File::dirList(srcDir, true)) {
+    if (entry.first == "universe.lock" || entry.first.endsWith(".lock"))
+      continue;
+    String srcChild = File::relativeTo(srcDir, entry.first);
+    String dstChild = File::relativeTo(dstDir, entry.first);
+    if (entry.second) {
+      copyDirectoryRecursive(srcChild, dstChild, copiedFiles, copiedBytes);
+    } else if (File::isFile(srcChild)) {
+      copyFileBuffered(srcChild, dstChild, copiedBytes);
+      ++copiedFiles;
+    }
+  }
 }
 
 } // namespace
@@ -382,12 +461,26 @@ SaveDirectories ModProfileManager::resolveSaveDirectories(
     StringList const& nonLocalModIds,
     Maybe<String> const& customSaveSlot) const {
   SaveDirectories dirs;
-  if (customSaveSlot && !customSaveSlot->empty())
-    dirs.combinationKey = strf("slot_{}", sanitizeSlotName(*customSaveSlot));
-  else
-    dirs.combinationKey = computeModCombinationKey(nonLocalModIds);
+  bool explicitLegacySlot = false;
+  bool explicitProfileDir = false;
 
-  if (!m_saveIsolationEnabled || (m_legacyCombinationKey && dirs.combinationKey == *m_legacyCombinationKey)) {
+  if (customSaveSlot && !customSaveSlot->empty()) {
+    if (*customSaveSlot == "@legacy") {
+      explicitLegacySlot = true;
+      dirs.combinationKey = "default";
+    } else if (customSaveSlot->beginsWith("@dir:")) {
+      explicitProfileDir = true;
+      dirs.combinationKey = sanitizeSlotName(customSaveSlot->substr(5));
+    } else {
+      explicitProfileDir = true;
+      dirs.combinationKey = strf("slot_{}", sanitizeSlotName(*customSaveSlot));
+    }
+  } else {
+    dirs.combinationKey = computeModCombinationKey(nonLocalModIds);
+  }
+
+  if (explicitLegacySlot || !m_saveIsolationEnabled
+      || (!explicitProfileDir && m_legacyCombinationKey && dirs.combinationKey == *m_legacyCombinationKey)) {
     dirs.playerDirectory = File::relativeTo(m_storageRoot, "player");
     dirs.universeDirectory = File::relativeTo(m_storageRoot, "universe");
     dirs.usesLegacyRoot = true;
@@ -399,6 +492,25 @@ SaveDirectories ModProfileManager::resolveSaveDirectories(
   dirs.universeDirectory = File::relativeTo(profileRoot, "universe");
   dirs.usesLegacyRoot = false;
   return dirs;
+}
+
+SaveDirectories ModProfileManager::resolveActiveSaveDirectories(StringList const& activeNonLocalModIds) const {
+  Maybe<String> activeCustomSlot;
+  if (auto activeProfile = profileById(m_activeProfileId)) {
+    if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
+      activeCustomSlot = activeProfile->customSaveSlot;
+  }
+  return resolveSaveDirectories(activeNonLocalModIds, activeCustomSlot);
+}
+
+SaveDirectories ModProfileManager::resolveProfileSaveDirectories(ModProfile const& profile) const {
+  StringSet localOnlySet = StringSet::from(profile.localOnlyModIds);
+  StringList nonLocalIds;
+  for (auto const& id : profile.enabledModIds) {
+    if (!localOnlySet.contains(id) && !localOnlyOverride(id).value(false))
+      nonLocalIds.append(id);
+  }
+  return resolveSaveDirectories(nonLocalIds, profile.customSaveSlot);
 }
 
 StringList ModProfileManager::extractActiveNonLocalModIds(List<ModEntry> const& mods) {
@@ -415,6 +527,18 @@ StringList ModProfileManager::extractEnabledModIds(List<ModEntry> const& mods) {
   StringSet seen;
   for (auto const& mod : mods) {
     if (mod.enabled && !mod.isCore && !seen.contains(mod.id)) {
+      seen.add(mod.id);
+      ids.append(mod.id);
+    }
+  }
+  return ids;
+}
+
+StringList ModProfileManager::extractLocalOnlyModIds(List<ModEntry> const& mods) {
+  StringList ids;
+  StringSet seen;
+  for (auto const& mod : mods) {
+    if (!mod.isCore && mod.isLocalOnly && !seen.contains(mod.id)) {
       seen.add(mod.id);
       ids.append(mod.id);
     }
@@ -548,6 +672,217 @@ bool ModProfileManager::deleteProfile(String const& id) {
     }
   }
   return false;
+}
+
+ModProfile ModProfileManager::renameProfile(String const& id, String const& newName) {
+  String trimmed = newName.trim();
+  if (trimmed.empty())
+    throw StarException(Localization::getString("modProfilesMenu.enterNameFirst", "Enter a profile name first.").utf8());
+
+  ModProfile* target = nullptr;
+  for (auto& p : m_profiles) {
+    if (p.id == id) {
+      target = &p;
+    } else if (p.name.equalsIgnoreCase(trimmed)) {
+      throw StarException(Localization::format(
+          "modProfilesMenu.errorProfileAlreadyExists", "Profile '<name>' already exists", {{"name", trimmed}}).utf8());
+    }
+  }
+  if (!target)
+    throw StarException(Localization::getString("modProfilesMenu.errorProfileNotFound", "Selected profile not found").utf8());
+
+  target->name = trimmed;
+  target->lastUsedEpoch = static_cast<int64_t>(Time::timeSinceEpoch());
+
+  StringSet localOnlySet = StringSet::from(target->localOnlyModIds);
+  StringList nonLocalIds;
+  for (auto const& modId : target->enabledModIds) {
+    if (!localOnlySet.contains(modId) && !localOnlyOverride(modId).value(false))
+      nonLocalIds.append(modId);
+  }
+  SaveDirectories dirs = resolveSaveDirectories(nonLocalIds, target->customSaveSlot);
+  recordCombinationLabel(dirs.combinationKey, target->name, nonLocalIds);
+  save();
+
+  return *target;
+}
+
+DuplicateProfileResult ModProfileManager::duplicateProfile(String const& sourceProfileId, Maybe<String> const& requestedName) {
+  auto sourceProfile = profileById(sourceProfileId);
+  if (!sourceProfile)
+    throw StarException(Localization::getString("modProfilesMenu.errorSourceNotFound", "Source profile not found").utf8());
+
+  if (!m_saveIsolationEnabled) {
+    throw StarException(Localization::getString(
+        "modProfilesMenu.errorEnableIsolationToDuplicate",
+        "Enable 'Isolate saves per mod combo' first to duplicate saves").utf8());
+  }
+
+  StringSet localOnlySet = StringSet::from(sourceProfile->localOnlyModIds);
+  StringList srcNonLocalIds;
+  for (auto const& id : sourceProfile->enabledModIds) {
+    if (!localOnlySet.contains(id) && !localOnlyOverride(id).value(false))
+      srcNonLocalIds.append(id);
+  }
+  SaveDirectories srcDirs = resolveSaveDirectories(srcNonLocalIds, sourceProfile->customSaveSlot);
+
+  // Pick a unique display name (honor requestedName if distinct and unused; otherwise append "(Copy)" / "(Copy N)").
+  String newName;
+  String trimmedReq = requestedName ? requestedName->trim() : String();
+  if (!trimmedReq.empty() && !trimmedReq.equalsIgnoreCase(sourceProfile->name) && !profileByName(trimmedReq)) {
+    newName = trimmedReq;
+  } else {
+    String baseName = (!trimmedReq.empty() && !trimmedReq.equalsIgnoreCase(sourceProfile->name)) ? trimmedReq : sourceProfile->name;
+    String candidate = Localization::format("modProfilesMenu.copyNameFormat", "<name> (Copy)", {{"name", baseName}});
+    if (!profileByName(candidate)) {
+      newName = candidate;
+    } else {
+      for (int n = 2; n < 1000; ++n) {
+        candidate = Localization::format(
+            "modProfilesMenu.copyNameNumberedFormat", "<name> (Copy <n>)", {{"name", baseName}, {"n", toString(n)}});
+        if (!profileByName(candidate)) {
+          newName = candidate;
+          break;
+        }
+      }
+      if (newName.empty())
+        newName = strf("{} ({})", baseName, Uuid().hex().substr(0, 6));
+    }
+  }
+
+  // Pick a unique customSaveSlot that does not collide with any profile or existing directory on disk.
+  String profilesRoot = File::relativeTo(m_storageRoot, "profiles");
+  auto slotInUse = [&](String const& candidateSlot) -> bool {
+    String key = strf("slot_{}", sanitizeSlotName(candidateSlot));
+    if (File::exists(File::relativeTo(profilesRoot, key)))
+      return true;
+    for (auto const& p : m_profiles) {
+      if (resolveProfileSaveDirectories(p).combinationKey == key)
+        return true;
+    }
+    return false;
+  };
+
+  String baseSlot = sanitizeSlotName(newName);
+  String chosenSlot;
+  if (!slotInUse(baseSlot)) {
+    chosenSlot = baseSlot;
+  } else {
+    String prefix = baseSlot.size() > 40 ? baseSlot.substr(0, 40) : baseSlot;
+    for (int n = 2; n < 1000; ++n) {
+      String candidate = strf("{}_{}", prefix, n);
+      if (!slotInUse(candidate)) {
+        chosenSlot = candidate;
+        break;
+      }
+    }
+    if (chosenSlot.empty())
+      chosenSlot = strf("copy_{}", Uuid().hex().substr(0, 12));
+  }
+
+  SaveDirectories dstDirs = resolveSaveDirectories(srcNonLocalIds, chosenSlot);
+  if (pathsOverlap(srcDirs.playerDirectory, dstDirs.playerDirectory)
+      || pathsOverlap(srcDirs.universeDirectory, dstDirs.universeDirectory)) {
+    throw StarException(Localization::getString(
+        "modProfilesMenu.errorOverlappingSaveDir",
+        "Refusing to duplicate save into an overlapping directory").utf8());
+  }
+
+  String dstProfileRoot = File::relativeTo(profilesRoot, dstDirs.combinationKey);
+  size_t copiedFiles = 0;
+  uint64_t copiedBytes = 0;
+  try {
+    copyDirectoryRecursive(srcDirs.playerDirectory, dstDirs.playerDirectory, copiedFiles, copiedBytes);
+    copyDirectoryRecursive(srcDirs.universeDirectory, dstDirs.universeDirectory, copiedFiles, copiedBytes);
+  } catch (...) {
+    try {
+      if (File::isDirectory(dstProfileRoot))
+        File::removeDirectoryRecursive(dstProfileRoot);
+    } catch (...) {
+    }
+    throw;
+  }
+
+  ModProfile copy;
+  copy.id = Uuid().hex();
+  copy.name = newName;
+  copy.enabledModIds = deduplicateModIds(sourceProfile->enabledModIds);
+  copy.localOnlyModIds = deduplicateModIds(sourceProfile->localOnlyModIds);
+  copy.steamCollectionId = sourceProfile->steamCollectionId;
+  copy.customSaveSlot = chosenSlot;
+  copy.lastUsedEpoch = static_cast<int64_t>(Time::timeSinceEpoch());
+
+  upsertProfile(copy);
+  recordCombinationLabel(dstDirs.combinationKey, copy.name, srcNonLocalIds);
+  save();
+
+  Logger::info("ModProfileManager: Duplicated profile '{}' -> '{}' ({} files, {} bytes) into '{}'",
+      sourceProfile->name, copy.name, copiedFiles, copiedBytes, dstDirs.combinationKey);
+
+  return DuplicateProfileResult{std::move(copy), std::move(dstDirs), copiedFiles, copiedBytes};
+}
+
+pair<ModProfile, SaveDirectories> ModProfileManager::updateActiveSaveModList(
+    StringList const& enabledModIds,
+    StringList const& localOnlyModIds,
+    StringList const& nonLocalModIds,
+    SaveDirectories const& currentSaveDirs) {
+  StringList dedupedEnabled = deduplicateModIds(enabledModIds);
+  StringList dedupedLocalOnly = deduplicateModIds(localOnlyModIds);
+  int64_t now = static_cast<int64_t>(Time::timeSinceEpoch());
+
+  ModProfile profile;
+  if (auto existing = profileById(m_activeProfileId)) {
+    profile = *existing;
+    profile.enabledModIds = std::move(dedupedEnabled);
+    profile.localOnlyModIds = std::move(dedupedLocalOnly);
+    profile.lastUsedEpoch = now;
+    if (!profile.customSaveSlot || profile.customSaveSlot->empty()) {
+      profile.customSaveSlot = currentSaveDirs.usesLegacyRoot
+          ? String("@legacy")
+          : strf("@dir:{}", currentSaveDirs.combinationKey);
+    }
+  } else {
+    String baseName = currentSaveDirs.usesLegacyRoot
+        ? Localization::getString("modProfilesMenu.defaultSaveProfileName", "Default Save")
+        : String();
+    if (baseName.empty()) {
+      if (auto meta = m_combinationMetadata.ptr(currentSaveDirs.combinationKey)) {
+        if (auto lbl = meta->optString("label"); lbl && !lbl->trim().empty())
+          baseName = lbl->trim();
+      }
+    }
+    if (baseName.empty()) {
+      baseName = Localization::format(
+          "modProfilesMenu.fallbackSaveProfileName", "Save (<slot>)", {{"slot", currentSaveDirs.combinationKey}});
+    }
+
+    String uniqueName = baseName;
+    if (profileByName(uniqueName)) {
+      for (int n = 2; n < 1000; ++n) {
+        String candidate = strf("{} {}", baseName, n);
+        if (!profileByName(candidate)) {
+          uniqueName = candidate;
+          break;
+        }
+      }
+    }
+
+    profile.id = Uuid().hex();
+    profile.name = uniqueName;
+    profile.enabledModIds = std::move(dedupedEnabled);
+    profile.localOnlyModIds = std::move(dedupedLocalOnly);
+    profile.customSaveSlot = currentSaveDirs.usesLegacyRoot
+        ? String("@legacy")
+        : strf("@dir:{}", currentSaveDirs.combinationKey);
+    profile.lastUsedEpoch = now;
+  }
+
+  upsertProfile(profile);
+  setActiveProfileId(profile.id);
+  SaveDirectories targetDirs = resolveSaveDirectories(nonLocalModIds, profile.customSaveSlot);
+  recordCombinationLabel(targetDirs.combinationKey, profile.name, nonLocalModIds);
+  return {std::move(profile), std::move(targetDirs)};
 }
 
 void ModProfileManager::setLocalOnlyOverride(String const& modId, bool localOnly) {

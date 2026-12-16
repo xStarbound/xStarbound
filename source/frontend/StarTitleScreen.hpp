@@ -170,6 +170,7 @@ private:
   float m_modWatchPollAccum = 0.0f;
   bool m_modsChangedOnDisk = false;
   bool m_modChangedBannerHovered = false;
+  String m_modChangedBannerText;
 };
 
 }

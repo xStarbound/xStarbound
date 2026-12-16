@@ -12,6 +12,7 @@
 #include "StarJsonExtra.hpp"
 #include "StarLabelWidget.hpp"
 #include "StarListWidget.hpp"
+#include "StarLocalization.hpp"
 #include "StarModProfilesMenu.hpp"
 #include "StarModsMenu.hpp"
 #include "StarOptionsMenu.hpp"
@@ -338,14 +339,15 @@ void TitleScreen::refreshCharacterSelection() {
 }
 
 void TitleScreen::displayServerModWarning(String const& message, std::function<void()> onAccept, std::function<void()> onCancel) {
+  auto assets = Root::singleton().assets();
   m_serverModWarningDialog = make_shared<ConfirmationDialog>();
   m_serverModWarningDialog->displayConfirmation(
       JsonObject{
-          {"title", "Unknown Server Mods"},
-          {"subtitle", "Security Warning"},
+          {"title", Localization::getString(assets, "serverModWarning.title", "Unknown Server Mods")},
+          {"subtitle", Localization::getString(assets, "serverModWarning.subtitle", "Security Warning")},
           {"message", message},
-          {"okCaption", "Trust & Sync"},
-          {"cancelCaption", "Cancel"}},
+          {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust & Sync")},
+          {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")}},
       [onAccept](Widget*) {
         if (onAccept)
           onAccept();
@@ -705,6 +707,8 @@ void TitleScreen::resetModWatcher() {
   m_modsChangedOnDisk = false;
   m_modChangedBannerHovered = false;
   m_modWatchPollAccum = 0.0f;
+  m_modChangedBannerText = Localization::getString(
+      root.assets(), "modsChangedOnDiskBanner", "Mods changed on disk - Click to Reload");
 }
 
 void TitleScreen::reloadModsFromDisk() {
@@ -716,12 +720,7 @@ void TitleScreen::reloadModsFromDisk() {
       auto updatedMods = m_modProfileManager->discoverMods(
           root.configuredAssetDirectories(), root.modDirectories(), root.disabledAssetSources());
       auto activeNonLocal = ModProfileManager::extractActiveNonLocalModIds(updatedMods);
-      Maybe<String> activeCustomSlot;
-      if (auto activeProfile = m_modProfileManager->profileById(m_modProfileManager->activeProfileId())) {
-        if (activeProfile->customSaveSlot && !activeProfile->customSaveSlot->empty())
-          activeCustomSlot = activeProfile->customSaveSlot;
-      }
-      auto dirs = m_modProfileManager->resolveSaveDirectories(activeNonLocal, activeCustomSlot);
+      auto dirs = m_modProfileManager->resolveActiveSaveDirectories(activeNonLocal);
       m_onSaveSwap(dirs);
     }
 
@@ -737,13 +736,21 @@ void TitleScreen::reloadModsFromDisk() {
 
 RectF TitleScreen::modChangedBannerRect() const {
   Vec2F winIface = Vec2F(m_guiContext->windowSize()) / interfaceScale();
-  float const bannerW = 198.0f;
+  String const& text = m_modChangedBannerText.empty()
+      ? String("Mods changed on disk - Click to Reload")
+      : m_modChangedBannerText;
+  m_guiContext->setDefaultFont();
+  m_guiContext->setFontSize(7);
+  float const bannerW = std::max(198.0f, static_cast<float>(m_guiContext->stringWidth(text)) + 16.0f);
   float const bannerH = 18.0f;
   float const margin = 8.0f;
   return RectF::withSize(Vec2F(winIface[0] - bannerW - margin, winIface[1] - bannerH - margin), Vec2F(bannerW, bannerH));
 }
 
 void TitleScreen::renderModChangedBanner() {
+  String const& text = m_modChangedBannerText.empty()
+      ? String("Mods changed on disk - Click to Reload")
+      : m_modChangedBannerText;
   RectF rect = modChangedBannerRect();
   Vec4B borderColor = m_modChangedBannerHovered ? Vec4B(255, 224, 112, 245) : Vec4B(220, 170, 56, 230);
   Vec4B fillColor = m_modChangedBannerHovered ? Vec4B(48, 42, 24, 235) : Vec4B(28, 26, 22, 220);
@@ -756,7 +763,7 @@ void TitleScreen::renderModChangedBanner() {
   m_guiContext->setFontMode(FontMode::Shadow);
   m_guiContext->setFontColor(m_modChangedBannerHovered ? Vec4B(255, 246, 178, 255) : Vec4B(255, 218, 96, 255));
   m_guiContext->renderInterfaceText(
-      "Mods changed on disk - Click to Reload",
+      text,
       TextPositioning(rect.center() + Vec2F(0.0f, 0.5f), HorizontalAnchor::HMidAnchor, VerticalAnchor::VMidAnchor));
   m_guiContext->setFontMode(FontMode::Normal);
   m_renderer->flush();

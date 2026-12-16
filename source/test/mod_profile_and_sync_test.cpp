@@ -182,6 +182,152 @@ TEST(ModProfileManagerTest, LocalVsNonLocalClassificationAndSaveIsolation) {
   EXPECT_EQ(reloaded.activeProfileId(), "pack-1");
 }
 
+TEST(ModProfileManagerTest, DuplicateProfileCopiesSaveFilesIntoIndependentSlot) {
+  TempStorageGuard tmp;
+  String storageDir = tmp.sub("storage");
+
+  ModProfileManager mgr(storageDir);
+  ModProfile src;
+  src.id = "main-id";
+  src.name = "Main Save";
+  src.enabledModIds = {"steam:1543219534", "mod:shader"};
+  src.localOnlyModIds = {"mod:shader"};
+  src.customSaveSlot = String("main_save");
+  mgr.upsertProfile(src);
+  mgr.setActiveProfileId(src.id);
+  mgr.save();
+
+  SaveDirectories srcDirs = mgr.resolveProfileSaveDirectories(src);
+  File::makeDirectoryRecursive(srcDirs.playerDirectory);
+  File::makeDirectoryRecursive(srcDirs.universeDirectory);
+  File::writeFile(String("player-binary-v1"), File::relativeTo(srcDirs.playerDirectory, "hero.player"));
+  File::makeDirectoryRecursive(File::relativeTo(srcDirs.playerDirectory, "nested"));
+  File::writeFile(String("nested-meta"), File::relativeTo(srcDirs.playerDirectory, "nested/info.json"));
+  File::writeFile(String("world-data-v1"), File::relativeTo(srcDirs.universeDirectory, "alpha_0_0.world"));
+  File::writeFile(String("transient-lock"), File::relativeTo(srcDirs.universeDirectory, "universe.lock"));
+
+  // 1. Default duplicate (same textbox name -> appends "(Copy)") copies player & universe, skips .lock.
+  auto dup1 = mgr.duplicateProfile(src.id, src.name);
+  EXPECT_EQ(dup1.profile.name, "Main Save (Copy)");
+  EXPECT_NE(dup1.profile.id, src.id);
+  ASSERT_TRUE(dup1.profile.customSaveSlot.isValid());
+  EXPECT_NE(dup1.saveDirectories.playerDirectory, srcDirs.playerDirectory);
+  EXPECT_NE(dup1.saveDirectories.universeDirectory, srcDirs.universeDirectory);
+  EXPECT_EQ(dup1.copiedFiles, 3u);
+  EXPECT_EQ(File::readFileString(File::relativeTo(dup1.saveDirectories.playerDirectory, "hero.player")), "player-binary-v1");
+  EXPECT_EQ(File::readFileString(File::relativeTo(dup1.saveDirectories.playerDirectory, "nested/info.json")), "nested-meta");
+  EXPECT_EQ(File::readFileString(File::relativeTo(dup1.saveDirectories.universeDirectory, "alpha_0_0.world")), "world-data-v1");
+  EXPECT_FALSE(File::exists(File::relativeTo(dup1.saveDirectories.universeDirectory, "universe.lock")));
+
+  // Modifying duplicated save does NOT affect the original save.
+  File::writeFile(String("player-mutated"), File::relativeTo(dup1.saveDirectories.playerDirectory, "hero.player"));
+  EXPECT_EQ(File::readFileString(File::relativeTo(srcDirs.playerDirectory, "hero.player")), "player-binary-v1");
+
+  // 2. Second duplicate avoids both name and save-slot collisions.
+  auto dup2 = mgr.duplicateProfile(src.id);
+  EXPECT_EQ(dup2.profile.name, "Main Save (Copy 2)");
+  EXPECT_NE(dup2.saveDirectories.combinationKey, dup1.saveDirectories.combinationKey);
+  EXPECT_EQ(File::readFileString(File::relativeTo(dup2.saveDirectories.playerDirectory, "hero.player")), "player-binary-v1");
+
+  // 3. Explicit custom name is honored.
+  auto dupCustom = mgr.duplicateProfile(src.id, String("Experimental Branch"));
+  EXPECT_EQ(dupCustom.profile.name, "Experimental Branch");
+  EXPECT_EQ(dupCustom.copiedFiles, 3u);
+
+  // 4. In-place rename preserves ID, mod list, and customSaveSlot (never creates a duplicate or drops slot).
+  size_t countBeforeRename = mgr.profiles().size();
+  auto renamed = mgr.renameProfile(dupCustom.profile.id, "Experimental Renamed");
+  EXPECT_EQ(mgr.profiles().size(), countBeforeRename);
+  EXPECT_EQ(renamed.id, dupCustom.profile.id);
+  EXPECT_EQ(renamed.name, "Experimental Renamed");
+  EXPECT_EQ(renamed.customSaveSlot, dupCustom.profile.customSaveSlot);
+  EXPECT_EQ(renamed.enabledModIds, dupCustom.profile.enabledModIds);
+  EXPECT_THROW(mgr.renameProfile(dupCustom.profile.id, src.name), StarException);
+
+  // Reloading from disk preserves all duplicated & renamed profiles and distinct slots.
+  ModProfileManager reloaded(storageDir);
+  ASSERT_TRUE(reloaded.profileByName("Main Save (Copy)").isValid());
+  ASSERT_TRUE(reloaded.profileByName("Main Save (Copy 2)").isValid());
+  ASSERT_TRUE(reloaded.profileByName("Experimental Renamed").isValid());
+  EXPECT_FALSE(reloaded.profileByName("Experimental Branch").isValid());
+  EXPECT_EQ(reloaded.resolveProfileSaveDirectories(*reloaded.profileByName("Experimental Renamed")).playerDirectory,
+      dupCustom.saveDirectories.playerDirectory);
+
+  // Refuses cleanly when save isolation is disabled.
+  mgr.setSaveIsolationEnabled(false);
+  EXPECT_THROW(mgr.duplicateProfile(src.id), StarException);
+}
+
+TEST(ModProfileManagerTest, UpdateActiveSaveModListKeepsCurrentSaveDirectory) {
+  TempStorageGuard tmp;
+  String storageDir = tmp.sub("storage");
+  File::makeDirectoryRecursive(File::relativeTo(storageDir, "player"));
+  File::makeDirectoryRecursive(File::relativeTo(storageDir, "universe"));
+
+  ModProfileManager mgr(storageDir);
+  mgr.bindInitialLegacyCombination({"mod:initial"});
+
+  // Case 1: Active profile with explicit customSaveSlot keeps its slot when mods are enabled/disabled.
+  ModProfile custom;
+  custom.id = "custom-id";
+  custom.name = "My Playthrough";
+  custom.enabledModIds = {"mod:alpha"};
+  custom.customSaveSlot = String("my_playthrough");
+  mgr.upsertProfile(custom);
+  mgr.setActiveProfileId(custom.id);
+  SaveDirectories beforeCustom = mgr.resolveActiveSaveDirectories({"mod:alpha"});
+
+  auto [updatedCustom, afterCustom] = mgr.updateActiveSaveModList(
+      {"mod:alpha", "mod:beta", "mod:shader"}, {"mod:shader"}, {"mod:alpha", "mod:beta"}, beforeCustom);
+  EXPECT_EQ(updatedCustom.id, "custom-id");
+  EXPECT_EQ(updatedCustom.enabledModIds, (StringList{"mod:alpha", "mod:beta", "mod:shader"}));
+  EXPECT_EQ(afterCustom.playerDirectory, beforeCustom.playerDirectory);
+  EXPECT_EQ(afterCustom.universeDirectory, beforeCustom.universeDirectory);
+
+  // Case 2: Active profile WITHOUT customSaveSlot (auto combo_<hash> directory) gets pinned via @dir:<key>
+  // so adding/removing mods stays on the exact same save directory instead of isolating into a new empty one.
+  ModProfile combo;
+  combo.id = "combo-id";
+  combo.name = "Combo Save";
+  combo.enabledModIds = {"mod:one"};
+  mgr.upsertProfile(combo);
+  mgr.setActiveProfileId(combo.id);
+  SaveDirectories beforeCombo = mgr.resolveActiveSaveDirectories({"mod:one"});
+  ASSERT_FALSE(beforeCombo.usesLegacyRoot);
+
+  auto [updatedCombo, afterCombo] = mgr.updateActiveSaveModList(
+      {"mod:one", "mod:two"}, {}, {"mod:one", "mod:two"}, beforeCombo);
+  EXPECT_EQ(updatedCombo.id, "combo-id");
+  ASSERT_TRUE(updatedCombo.customSaveSlot.isValid());
+  EXPECT_TRUE(updatedCombo.customSaveSlot->beginsWith("@dir:"));
+  EXPECT_EQ(afterCombo.playerDirectory, beforeCombo.playerDirectory);
+  EXPECT_EQ(afterCombo.universeDirectory, beforeCombo.universeDirectory);
+
+  // Case 3: No active profile, currently on legacy storage root -> auto-creates a pinned @legacy profile
+  // and keeps using storage/player + storage/universe even after changing non-local mods.
+  mgr.setActiveProfileId("");
+  SaveDirectories beforeLegacy = mgr.resolveActiveSaveDirectories({"mod:initial"});
+  ASSERT_TRUE(beforeLegacy.usesLegacyRoot);
+
+  auto [createdLegacy, afterLegacy] = mgr.updateActiveSaveModList(
+      {"mod:initial", "mod:brand_new"}, {}, {"mod:initial", "mod:brand_new"}, beforeLegacy);
+  EXPECT_EQ(createdLegacy.name, "Default Save");
+  EXPECT_EQ(createdLegacy.customSaveSlot, Maybe<String>("@legacy"));
+  EXPECT_TRUE(afterLegacy.usesLegacyRoot);
+  EXPECT_EQ(afterLegacy.playerDirectory, beforeLegacy.playerDirectory);
+  EXPECT_EQ(afterLegacy.universeDirectory, beforeLegacy.universeDirectory);
+
+  // Persists cleanly across reload.
+  mgr.save();
+  ModProfileManager reloaded(storageDir);
+  EXPECT_EQ(reloaded.activeProfileId(), createdLegacy.id);
+  EXPECT_EQ(reloaded.resolveActiveSaveDirectories({"mod:initial", "mod:brand_new"}).playerDirectory,
+      beforeLegacy.playerDirectory);
+  ASSERT_TRUE(reloaded.profileById("combo-id").isValid());
+  EXPECT_EQ(reloaded.resolveProfileSaveDirectories(*reloaded.profileById("combo-id")).playerDirectory,
+      beforeCombo.playerDirectory);
+}
+
 TEST(ServerModSyncTest, ProbeLoopbackNewServerAndVanillaFallback) {
   // 1. New xSB server streaming a Workshop mod list over LocalPacketSocket pair.
   {

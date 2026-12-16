@@ -26,10 +26,12 @@ public:
   void update(float dt) override;
 
 private:
-  void refreshProfileList();
+  void refreshProfileList(Maybe<String> const& selectProfileId = {});
   void updateSelectedDetails();
   void saveCurrentProfile();
+  void renameSelectedProfile();
   void loadSelectedProfile();
+  void duplicateSelectedProfile();
   void deleteSelectedProfile();
   void syncSteamCollection();
   void toggleSaveIsolation();
@@ -45,7 +47,9 @@ private:
   TextBoxWidgetPtr m_profileNameInput;
   TextBoxWidgetPtr m_collectionInput;
   ButtonWidgetPtr m_isolateSavesCheckbox;
+  ButtonWidgetPtr m_renameProfileButton;
   ButtonWidgetPtr m_loadProfileButton;
+  ButtonWidgetPtr m_duplicateProfileButton;
   ButtonWidgetPtr m_deleteProfileButton;
   LabelWidgetPtr m_profileInfoLabel;
   LabelWidgetPtr m_statusLabel;

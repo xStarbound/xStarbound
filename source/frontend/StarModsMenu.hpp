@@ -51,7 +51,7 @@ private:
   void toggleSelectedLocalOnly();
   void toggleAllNonLocal();
   void toggleAllMods();
-  void applyChanges();
+  void applyChanges(bool keepCurrentSave = false);
   void openLink();
   void openWorkshop();
 
@@ -85,6 +85,7 @@ private:
   ButtonWidgetPtr m_toggleNonLocalButton;
   ButtonWidgetPtr m_toggleAllModsButton;
   ButtonWidgetPtr m_applyButton;
+  ButtonWidgetPtr m_applyToSaveButton;
   ButtonWidgetPtr m_workshopButton;
 };
 
