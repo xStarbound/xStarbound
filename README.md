@@ -1,18 +1,40 @@
 # xStarbound
 
+![xStarbound logo](logo.png)
+
 This is a fork of Starbound's source code; all credit for the original code goes to the respective authors. Contributions are welcomed. You **must** own a copy of Starbound to use xStarbound. Base game assets are not provided for obvious reasons.
 
-**Download the latest release for Linux and Windows [here](https://github.com/xStarbound/xStarbound/releases/latest). Older releases [are also available](https://github.com/xStarbound/xStarbound/releases).**
+## **Download the latest release for Linux and Windows [here](https://github.com/xStarbound/xStarbound/releases/latest).**
+
+**Older releases [are also available](https://github.com/xStarbound/xStarbound/releases). FreeBSD builds are available on [GitHub CI](https://github.com/xStarbound/xStarbound/actions).**
 
 ## Features and fixes
 
 ### Main features and fixes
 
+- **Advanced mod and save management, with quality-of-life features.** xClient significantly updates Starbound's mod manager (nearly useless in retail) and adds a save manager on top, plus a quick-access Workshop button. (@By Rebta; AI-generated code. Some additions by @FezzedOne.)
+  - Mod/asset files can be hot-swapped (including mod additions and removals) on xClient; reload at the title screen or in xClient's mod manager. Also added full granular mod loading support.
+  - Mods can be enabled or disabled in xClient's mod manager without restarting the client. Additionally, modpacks can be tied to mod profiles, which can optionally be bound to isolated player/universe save directories, with the ability to hot-swap save profiles at the tile screen. This is optional; you can instead opt to use one unified save directory across all mod lists and profiles. If you prefer save isolation, you can also duplicate saves into new mod profiles in the save manager.
+    - One caveat: The `$storage/modstorage` directory currently persists across all profiles tied to a given xStarbound installation even with save isolation enabled, so mod settings and caches stored there are global.
+  - Mods with missing or circular dependencies no longer crash xClient on startup or mod reloads, but are now safely not loaded. There are extra fallbacks for when mods fail to load, and holding **<kbd>Shift</kbd>** when xClient starts up goes into a «safe mode» that unloads all mods, like on tModLoader. If the «safe mode» is triggered on startup, a «Mods were not loaded» warning dialogue pops up when xClient gets to the title screen. (Mostly @fezzedone.)
+- **Server mod synchronisation.** xClient v5.1+ attempts to synchronise non-client-side Workshop mods and reload with them enabled when connecting to an xServer v5.1 server or P2P host with mod synchronisation enabled. By default, detected Steam Workshop mods are automatically synchronised for seamless server/session switches! (By @Rebta; AI-generated code.)
+
+  Several optional settings have been added to `xserver.config` (and `xclient.config` on Steam P2P hosts):
+  - `"streamWorkshopMods"`: Boolean; defaults to `true`. If `true`, automatically streams all detected Workshop mods (with Workshop IDs) on the server or host to supported xClient v5.1 clients.
+  - `"serverWorkshopMods"`: Array of string Workshop IDs or URLs for mods. If present, the server tells supported xClient clients to synchronise the provided Workshop mod list.
+  - `"serverWorkshopCollection"`: String Workshop collection ID or URL. If present, the server tells supported xClient clients to synchronise the provided Workshop mod collection.
+  - `"requireServerMods"`: Boolean; defaults to `false`. Currently unused.
+  - `"steamWorkshopDirectory"`: String file path. If specified, xServer (or an xClient host) checks this directory for mods with Workshop IDs to stream to xClient clients. Useful on dedicated servers. Not allowed to be modified by Lua `root` and `assets` configuration bindings.
+
+  _For technical users:_ An additional `"trustedModServers"` configuration setting was added to store a list of trusted servers on xClient. Like `"steamWorkshopDirectory"`, this key cannot be modified by Lua `root` and `assets` configuration bindings. If needed, mod synchronisation can be bypassed by prepending `@` to the server URL/IP address on the connection screen.
+
+  _UX change:_ xClient reverses the muliplayer UX flow at the title screen, which now presents the server connection/selection screen first, then shows the character selection screen after clicking **Connect** or hitting **<kbd>Enter</kbd>**. Think _Project Zomboid_ with its per-server saves. This UX change was technically necessary to implement mod synchronisation and save isolation.
+
 - **Control multiple characters on a single client! Is fully multiplayer-compatible. By @fezzedone.**
   - `/add` and `/adduuid`: Loads and adds a player character from your saves.
   - `/swap` and `/swapuuid`: Swaps to a different character. If the character isn't loaded, replaces your current character.
   - `/remove` and `/removeuuid`: Removes a character you're not currently controlling.
-  - There are some game balance restrictions — dead characters won't respawn until you beam to your ship. The restrictions can be disabled via the Lua API on a per-character basis.
+  - There are some game balance restrictions — dead characters won't respawn until you beam to your ship. The restrictions can be disabled via the Lua API on a per-character basis. Additionally, if save isolation is enabled, only characters tied to a particular mod/save profile are available.
 - **An in-game character editor — use `/editor`.** Works properly with modpacks too. By @fezzedone.
 - **Inventory and action bar expansion (or reduction) mods are now fully compatible with vanilla multiplayer with no changes needed on the mod's part.** Just set `"inventorySpoofing"` to `true` in your `xclient.config` to use your inventory and action bar mods in multiplayer! Additionally, regardless of that setting, these mods can be safely added or removed without item loss or crashes as long as characters are loaded in xStarbound. Added by @WasabiRaptor and @fezzedone.
   - Loading a character after changes to inventory or action bar mods will drop any items that no longer fit on the ground beside the player (which will be picked up if there still is inventory space), instead of showing an error dialogue.
@@ -527,11 +549,7 @@ To build a statically linked version of xStarbound (assuming `bash` or `zsh`):
 
 #### Nix / NixOS
 
-See [`$xsbSrc/nix/README.md`](nix/README.md) as well as the [`nix/` directory](nix/).
-
-#### Gentoo
-
-Gentoo ebuilds are being worked on.
+See [`$xsbSrc/nix/README.md`](nix/README.md) as well as the [`nix/` directory](nix/). The Nix flake is currently out of date.
 
 </details>
 
@@ -557,6 +575,8 @@ To build and install xStarbound on Windows 10 or 11:
 <details>
 
 <summary>🍎 <b>macOS and other OSes</b></summary>
+
+> **FreeBSD builds:** Builds for FreeBSD are now available on xStarbound's GitHub CI. Check the [Actions](https://github.com/xStarbound/xStarbound/actions) page for prebuilt per-commit FreeBSD build downloads. If you want to build xStarbound yourself, use the build instructions below.
 
 The basic process for building on macOS, older Windows versions and other OSes:
 
