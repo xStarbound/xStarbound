@@ -344,7 +344,7 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
       {"serverName", "Integration Test Server"},
       {"serverWorkshopMods", JsonArray{"1543219534"}},
       {"serverWorkshopCollection", "777888999"},
-      {"requireServerMods", false}};
+  };
   settings.storageDirectory = storageDir;
   settings.logFileBackups = 0;
   settings.logLevel = LogLevel::Error;

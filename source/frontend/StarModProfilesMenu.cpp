@@ -16,8 +16,8 @@
 namespace Star {
 
 ModProfilesMenu::ModProfilesMenu(ModProfileManagerPtr profileManager, ApplyProfileCallback onProfileApplied)
-  : m_profileManager(std::move(profileManager)),
-    m_onProfileApplied(std::move(onProfileApplied)) {
+    : m_profileManager(std::move(profileManager)),
+      m_onProfileApplied(std::move(onProfileApplied)) {
   auto assets = Root::singleton().assets();
 
   GuiReader reader;
@@ -244,17 +244,18 @@ void ModProfilesMenu::syncSteamCollection() {
   auto ugcService = GuiContext::singleton().applicationController()->userGeneratedContentService();
   StringList searchRoots = root.configuredAssetDirectories();
   searchRoots.appendAll(root.modDirectories());
-  if (auto customWs = root.configuration()->get("steamWorkshopDirectory").optString()) {
-    if (!customWs->empty())
-      searchRoots.append(*customWs);
+  auto steamWorkshopDirectory = root.configuration()->get("steamWorkshopDirectory");
+  if (steamWorkshopDirectory.isType(Json::Type::String)) {
+    auto customWs = steamWorkshopDirectory.toString();
+    if (!customWs.empty())
+      searchRoots.append(customWs);
   }
 
   StringList extraDirsToMount = root.modDirectories();
   size_t missingCount = 0;
   for (auto const& wid : childWorkshopIds) {
     auto foundDir = SteamWorkshopClient::findLocalWorkshopDirectory(
-        wid, searchRoots, ugcService ? [&](String const& id) { return ugcService->contentDownloadDirectory(id); }
-                                     : std::function<Maybe<String>(String const&)>{});
+        wid, searchRoots, ugcService ? [&](String const& id) { return ugcService->contentDownloadDirectory(id); } : std::function<Maybe<String>(String const&)>{});
     if (foundDir) {
       if (!extraDirsToMount.contains(*foundDir) && !root.configuredAssetDirectories().contains(*foundDir))
         extraDirsToMount.append(*foundDir);

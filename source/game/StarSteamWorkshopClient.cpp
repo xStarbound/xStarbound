@@ -11,39 +11,39 @@ namespace Star {
 
 namespace {
 
-bool isAllDigits(std::string const& s) {
-  if (s.empty())
-    return false;
-  for (unsigned char c : s) {
-    if (!std::isdigit(c))
+  bool isAllDigits(std::string const& s) {
+    if (s.empty())
       return false;
+    for (unsigned char c : s) {
+      if (!std::isdigit(c))
+        return false;
+    }
+    return true;
   }
-  return true;
-}
 
-bool isPlausibleWorkshopId(std::string const& s) {
-  // Steam PublishedFileIds for Starbound are numeric, typically 8-12 digits (>= 6 digits).
-  return s.size() >= 6 && s.size() <= 16 && isAllDigits(s);
-}
-
-Either<String, Json> postSteamWebApiForm(String const& apiPath, std::string const& formBody) {
-  try {
-    soup::HttpRequest req("POST", "api.steampowered.com", apiPath.utf8());
-    req.setHeader("Content-Type", "application/x-www-form-urlencoded");
-    req.setHeader("Accept", "application/json");
-    req.setPayload(formBody);
-
-    auto resp = req.execute();
-    if (!resp)
-      return makeLeft(String("Failed to connect to api.steampowered.com"));
-    if (resp->status_code < 200 || resp->status_code >= 300)
-      return makeLeft(String(strf("Steam Web API returned HTTP {} ({})", resp->status_code, resp->status_text)));
-
-    return makeRight(Json::parseJson(String(resp->body)));
-  } catch (std::exception const& e) {
-    return makeLeft(String(strf("Steam Web API request failed: {}", e.what())));
+  bool isPlausibleWorkshopId(std::string const& s) {
+    // Steam PublishedFileIds for Starbound are numeric, typically 8-12 digits (>= 6 digits).
+    return s.size() >= 6 && s.size() <= 16 && isAllDigits(s);
   }
-}
+
+  Either<String, Json> postSteamWebApiForm(String const& apiPath, std::string const& formBody) {
+    try {
+      soup::HttpRequest req("POST", "api.steampowered.com", apiPath.utf8());
+      req.setHeader("Content-Type", "application/x-www-form-urlencoded");
+      req.setHeader("Accept", "application/json");
+      req.setPayload(formBody);
+
+      auto resp = req.execute();
+      if (!resp)
+        return makeLeft(String("Failed to connect to api.steampowered.com"));
+      if (resp->status_code < 200 || resp->status_code >= 300)
+        return makeLeft(String(strf("Steam Web API returned HTTP {} ({})", resp->status_code, resp->status_text)));
+
+      return makeRight(Json::parseJson(String(resp->body)));
+    } catch (std::exception const& e) {
+      return makeLeft(String(strf("Steam Web API request failed: {}", e.what())));
+    }
+  }
 
 } // namespace
 
@@ -259,7 +259,8 @@ Maybe<String> SteamWorkshopClient::findLocalWorkshopDirectory(
         if (extractWorkshopIdFromPath(candidate) == *parsed)
           return candidate;
       }
-    } catch (StarException const&) {
+    } catch (StarException const& e) {
+      Logger::warn("[xSB] SteamWorkshopClient: Filesystem error occurred while searching Workshop mod directory at '{}', skipping directory: {}", root, e.what());
     }
   }
 

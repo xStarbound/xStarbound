@@ -430,6 +430,12 @@ LuaCallbacks LuaBindings::makeRootCallbacks() {
     if (key == "safeScripts") {
       Logger::warn("[xSB] root.setConfiguration: Attempted to set the \"safeScripts\" key, which isn't permitted.");
       return Json();
+    } else if (key == "steamWorkshopDirectory") {
+      Logger::warn("[xSB] assets.setConfiguration: Attempted to set the \"steamWorkshopDirectory\" key, which isn't permitted.");
+      return Json();
+    } else if (key == "trustedModServers") {
+      Logger::warn("[xSB] assets.setConfiguration: Attempted to set the \"trustedModServers\" key, which isn't permitted.");
+      return Json();
     } else {
       root->configuration()->set(key, value);
       return value;
@@ -440,6 +446,12 @@ LuaCallbacks LuaBindings::makeRootCallbacks() {
     if (path == "") return Json();
     if (path.splitAny("[].").get(0) == "safeScripts") {
       Logger::warn("[xSB] root.setConfigurationPath: Attempted to set something in the \"safeScripts\" key, which isn't permitted.");
+      return Json();
+    } else if (path.splitAny("[].").get(0) == "steamWorkshopDirectory") {
+      Logger::warn("[xSB] assets.setConfigurationPath: Attempted to set something in the \"steamWorkshopDirectory\" key, which isn't permitted.");
+      return Json();
+    } else if (path.splitAny("[].").get(0) == "trustedModServers") {
+      Logger::warn("[xSB] assets.setConfigurationPath: Attempted to set something in the \"trustedModServers\" key, which isn't permitted.");
       return Json();
     } else {
       root->configuration()->setPath(path, value);

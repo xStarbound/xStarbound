@@ -836,7 +836,7 @@ Returns the configuration for the given unique status effect. If the status effe
 
 > **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Gets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to get the value of `"title"`, since that may contain server login info. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Gets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to get the value of `"title"`, since that may contain server login info. On Asterbound and OpenStarbound, substitute `starbound.config` for `xclient.config` and `starbound_server.config` for `xserver.config`.
 
 ---
 
@@ -844,7 +844,7 @@ Gets the value of the specified key in `xclient.config` (on xClient, even if the
 
 > **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Gets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to get the value of `"/title"` or anything inside it, since that may contain server login info. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Gets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer). Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to get the value of `"/title"` or anything inside it, since that may contain server login info. On Asterbound and OpenStarbound, substitute `starbound.config` for `xclient.config` and `starbound_server.config` for `xserver.config`.
 
 ---
 
@@ -852,7 +852,7 @@ Gets the value at the specified JSON path in `xclient.config` (on xClient, even 
 
 > **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Sets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, for obvious reasons. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Sets the value of the specified key in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, `"steamWorkshopDirectory"` or `"trustedModServers"`, for obvious reasons. On Asterbound and OpenStarbound, substitute `starbound.config` for `xclient.config` and `starbound_server.config` for `xserver.config`.
 
 ---
 
@@ -860,7 +860,7 @@ Sets the value of the specified key in `xclient.config` (on xClient, even if the
 
 > **Only available on xStarbound, Asterbound and OpenStarbound.**
 
-Sets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to set the value of `"/safeScripts"` or anything inside it, for obvious reasons. On Asterbound and OpenStarbound, substitute `xclient.config` for `starbound.config` and `xserver.config` for `starbound_server.config`.
+Sets the value at the specified JSON path in `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, `"steamWorkshopDirectory"`, `"trustedModServers"` or anything inside them, for obvious reasons. On Asterbound and OpenStarbound, substitute `starbound.config` for `xclient.config` and `starbound_server.config` for `xserver.config`.
 
 ---
 

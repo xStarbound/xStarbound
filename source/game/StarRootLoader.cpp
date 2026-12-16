@@ -133,7 +133,6 @@ Json const BaseDefaultConfiguration = Json::parseJson(R"JSON(
       "streamWorkshopMods" : true,
       "serverWorkshopMods" : [],
       "serverWorkshopCollection" : "",
-      "requireServerMods" : false,
       "trustedModServers" : {},
       "steamWorkshopDirectory" : ""
     }
@@ -273,8 +272,7 @@ Root::Settings RootLoader::rootSettingsForOptions(Options const& options) const 
         BaseDefaultConfiguration,
         m_defaults.additionalDefaultConfiguration,
         bootConfig.get("defaultConfiguration", {}));
-    if (!rootSettings.defaultConfiguration.contains("releaseAssetFileHandles")
-        || rootSettings.defaultConfiguration.get("releaseAssetFileHandles").isNull()) {
+    if (!rootSettings.defaultConfiguration.contains("releaseAssetFileHandles") || rootSettings.defaultConfiguration.get("releaseAssetFileHandles").isNull()) {
       rootSettings.defaultConfiguration = rootSettings.defaultConfiguration.set(
           "releaseAssetFileHandles", DefaultReleaseAssetFileHandles);
     }

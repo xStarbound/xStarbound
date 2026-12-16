@@ -1220,9 +1220,11 @@ void ClientApplication::updateMods(float dt, bool shiftHeld) {
         candidateWorkshopIds.add(wid);
 
       StringList extraSearchRoots;
-      if (auto customWs = m_root->configuration()->get("steamWorkshopDirectory").optString()) {
-        if (!customWs->empty())
-          extraSearchRoots.append(*customWs);
+      auto steamWorkshopDirectory = m_root->configuration()->get("steamWorkshopDirectory");
+      if (steamWorkshopDirectory.isType(Json::Type::String)) {
+        auto customWs = steamWorkshopDirectory.toString();
+        if (!customWs.empty())
+          extraSearchRoots.append(customWs);
       }
 
       StringList modDirectories;

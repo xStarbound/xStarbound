@@ -329,7 +329,7 @@ Gets the value at the specified JSON path in `xclient.config` (on xClient, even 
 
 > **Only available on xStarbound v4.1.1+.**
 
-Sets the value of the specified key `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, for obvious reasons. Analogous to `root.setConfiguration` (see `root.md`).
+Sets the value of the specified key `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Returns `nil` if the key doesn't exist. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, `"steamWorkshopDirectory"` or `"trustedModServers"`, for obvious reasons. Analogous to `root.setConfiguration` (see `root.md`).
 
 ---
 
@@ -337,7 +337,7 @@ Sets the value of the specified key `xclient.config` (on xClient, even if the sc
 
 > **Only available on xStarbound v4.1.1+.**
 
-Sets the value at the specified JSON path `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to set the value of `"/safeScripts"` or anything inside it, for obvious reasons. Analogous to `root.setConfiguration` (see `root.md`).
+Sets the value at the specified JSON path `xclient.config` (on xClient, even if the script is running server-side) or `xserver.config` (on xServer) to the specified value, returning the newly set value if successful. Uses the same path syntax used in JSON patches. Returns `nil` if nothing exists at the specified path. Will log a warning and return `nil` if any attempt is made to set the value of `"safeScripts"`, `"steamWorkshopDirectory"`, `"trustedModServers"` or anything inside them, for obvious reasons. Analogous to `root.setConfiguration` (see `root.md`).
 
 ## Asset file extensions
 

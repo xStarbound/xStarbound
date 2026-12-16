@@ -208,9 +208,11 @@ void ClientApplication::updateMultiPlayerPrepare() {
 
     StringList searchRoots = m_root->configuredAssetDirectories();
     searchRoots.appendAll(m_root->modDirectories());
-    if (auto customWs = m_root->configuration()->get("steamWorkshopDirectory").optString()) {
-      if (!customWs->empty())
-        searchRoots.append(*customWs);
+    auto steamWorkshopDirectory = m_root->configuration()->get("steamWorkshopDirectory");
+    if (steamWorkshopDirectory.isType(Json::Type::String)) {
+      auto customWs = steamWorkshopDirectory.toString();
+      if (!customWs.empty())
+        searchRoots.append(customWs);
     }
 
     auto ugcService = appController()->userGeneratedContentService();
