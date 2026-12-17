@@ -21,7 +21,7 @@ This is a fork of Starbound's source code; all credit for the original code goes
     - One caveat: The `$storage/modstorage` directory currently persists across all profiles tied to a given xStarbound installation even with save isolation enabled, so mod settings and caches stored there are global.
   - Mods with missing or circular dependencies no longer crash xClient on startup or mod reloads, but are now safely not loaded. There are extra fallbacks for when mods fail to load, and holding **<kbd>Shift</kbd>** when xClient starts up goes into a «safe mode» that unloads all mods, like on tModLoader. If the «safe mode» is triggered on startup, a «Mods were not loaded» warning dialogue pops up when xClient gets to the title screen. (Mostly @fezzedone.)
   - You can mark client-side mods as «local only» (and thus persistent) for the purpose of server synchronisation and mod profile swaps. This can come in handy if there are client-side mods you like to use with all your servers or modpacks. Additionally, any mod author can declare a mod to be client-sided by setting any one of `"localOnly"`, `"clientSide"` or `"serverOptional"` to `true` in its metadata file; xClient automatically marks such mods local-only. Failing that, xClient scans a mod's assets and automatically marks certain mods (shader, UI changes, fonts, music/audio, fonts, cinematics) it can confirm are client-side as «local only».
-- **Server mod synchronisation in v5.1+.** xClient attempts to synchronise non-client-side Workshop mods and reload with them enabled when connecting to a compatible server or P2P host with mod synchronisation enabled. By default, detected Steam Workshop mods are automatically synchronised for seamless server/session switches! Mod synchronisation uses the Steam Workshop for mod downloads and thus requires Steam on the client side and xStarbound v5.1+ (or a protocol-compatible server) on the server, and your server's mods need to be publicly available on the Workshop. The netcode used is seamlessly compatible with non-xStarbound clients and servers that don't support it. (By @Rebta; AI-generated code.)
+- **Server mod synchronisation in v5.1+.** xClient attempts to synchronise non-client-side Workshop mods and reload with them enabled when connecting to a compatible server or P2P host with mod synchronisation enabled. By default, detected Steam Workshop mods are automatically synchronised for seamless server/session switches! Mod synchronisation uses the Steam Workshop for mod downloads and requires xStarbound v5.1+ (or a protocol-compatible server) on the server, and your server's mods need to be publicly available on the Workshop. The netcode used for synchronisation is seamlessly compatible with non-xStarbound clients and servers that don't support it. (By @Rebta; AI-generated code.)
 
   Several optional settings have been added to `xserver.config` (and `xclient.config` on Steam P2P hosts):
   - `"streamWorkshopMods"`: Boolean; defaults to `true`. If `true`, automatically requests supported xClient v5.1+ clients to synchronise with all detected installed Workshop mods (with Workshop IDs) on the server or host, in addition to any other mods specified in `"specifiedWorkshopMods"` and any collection specified with `"serverWorkshopCollection"`.
@@ -35,6 +35,8 @@ This is a fork of Starbound's source code; all credit for the original code goes
   _For technical users:_ An additional `"trustedModServers"` configuration setting was added to store a list of trusted servers on xClient. Like `"steamWorkshopDirectory"`, this key cannot be modified by Lua `root` and `assets` configuration bindings. If needed, mod synchronisation can be bypassed by prepending `@` to the server URL/IP address on the connection screen.
 
   _UX change:_ xClient reverses the muliplayer UX flow at the title screen, which now presents the server connection/selection screen first, then shows the character selection screen after clicking **Connect** or hitting **<kbd>Enter</kbd>**. Think _Project Zomboid_ with its per-server saves. This UX change was technically necessary to implement mod synchronisation and save isolation.
+
+  _Non-Steam users:_ If Steam isn't running or xClient is built without Steam support, mod synchronisation is still attempted. In this case, xClient will toggle «non-local» mods you already have accessible to your xClient install (even if disabled or unloaded) as needed to synchronise mods with the server, but mods you don't have will _not_ be automatically downloaded from the Workshop. Synchronisation may fail if you don't have all the needed mods available to your xClient install.
 
 - **Control multiple characters on a single client! Is fully multiplayer-compatible. By @fezzedone.**
   - `/add` and `/adduuid`: Loads and adds a player character from your saves.
@@ -480,20 +482,23 @@ The following retail mods are _NOT_ fully compatible with xStarbound due to redu
 
 ## Network compatibility
 
-**xStarbound supports a modified networking protocol needed for certain features of chat mods like xDPC. However, for compatibility, this modified protocol is _disabled by default_ on xClient and xServer installs. To enable the modified protocol on xClient, change `"useNewProtocol"` to `true` in `xclient.config`.**
+**xStarbound v5.1+ supports an «out-of-band» protocol for mod synchronisation that doesn't affect compatibility with other clients or servers. Additionally, xStarbound supports a modified networking protocol that adds support for chat metadata, which is used by certain mods if present. However, for compatibility, this modified protocol is _disabled by default_ on xClient and xServer installs. To enable the modified protocol on xClient, change `"useNewProtocol"` to `true` in `xclient.config`.**
 
 <details>
 
-<summary>⚙️ <b>Info on the new protocol</b> </summary>
+<summary>⚙️ <b>Networking info</b> </summary>
 
-If you have `"useNewProtocol"` enabled on the client:
+> **Overriding networking features:** Prepending `@` to a server address in the connection dialogue bypasses mod synchronisation if you're connecting to an xServer v5.1+ (or compatible) server. Additionally, if `"useNewProtocol"` is enabled on your client, prepending `@` to a server address in the connection dialogue also lets you connect to any non-xStarbound server (or to an xStarbound server with the chat protocol disabled). In short, the `@` prefix disables all non-retail networking features when connecting to a server.
 
-- You can still prepend `@` to server addresses in the connection dialogue to connect to any non-xStarbound server (or to an xStarbound server with the protocol disabled). This has no effect when `"useNewProtocol"` is disabled.
+Mod synchronisation requires xClient v5.1+ on the client and xServer v5.1+ (or a compatible server) server-side. Other things to note:
 
-For servers using the newer chat protocol:
+- For xClient v5.1+ users, you must have Steam running (and xClient must be built with Steam support) in order to automatically download Workshop mods that aren't already present in mod directories accessible to your xClient install.
+- Clients without mod synchronisation support (OpenStarbound, Asterbound, older xStarbound, retail, etc.) can still connect to xServer v5.1+ (or compatible servers) that have mod synchronisation enabled; they just won't synchronise mods automatically prior to connecting.
 
-- Retail client users can still connect, but won't support xStarbound-specific networking features.
-- Users of OpenStarbound v0.1.9+ clients need to tick the «FORCE LEGACY» box on the connection screen before connecting, but won't be able to take advantage of any xStarbound-specific networking features.
+The following applies to xServer servers using the newer chat protocol:
+
+- Retail client users can still connect, but won't support xStarbound chat metadata.
+- Users of Asterbound and OpenStarbound clients need to tick the «FORCE LEGACY» box on the connection screen before connecting, but won't be able to take advantage of xStarbound chat metadata. The «Open» protocol used by Asterbound and OpenStarbound has its own chat metadata support, but this is _not_ compatible with xStarbound's protocol for technical reasons.
 
 </details>
 
