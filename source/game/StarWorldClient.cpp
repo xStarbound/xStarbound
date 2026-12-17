@@ -609,7 +609,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   renderData.lightMinPosition = lightRange.min();
 
   auto particleLightSources = m_particles->lightSources();
-  bool fancyLighting = Root::singleton().configuration()->get("pathTracedLighting").optBool().value(true);
+  bool fancyLighting = Root::singleton().configuration()->get("pathTracedLighting").optBool().value(false);
 
   // Extract world-space optical material grids and static/dynamic light buffers for the GPU shader engine
   {
