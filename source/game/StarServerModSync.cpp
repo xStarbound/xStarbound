@@ -320,8 +320,8 @@ String ServerModSync::formatSecurityWarning(
   return Localization::format(
       "serverModWarning.message",
       // "^orange;SECURITY WARNING - UNKNOWN SERVER^reset;\n\n"
-      "Server '<serverName>' (<address>) wants to stream <totalMods> mod(s) (<missingMods> to download).<collectionLine>\n\n"
-      "Only download and enable mods from servers you trust. Mods may contain scripts and custom code.\n"
+      "Server '<serverName>' (<address>) wants to stream <totalMods> mod(s) (<missingMods> to download).<collectionLine>\n"
+      "Avoid syncing mods from untrusted servers. "
       // "Streamed mods:\n<modList><remainingNote>\n\n"
       "^orange;If enabled, your saves will be isolated for this mod collection.^reset;",
       {
