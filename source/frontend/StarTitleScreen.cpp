@@ -340,25 +340,31 @@ void TitleScreen::refreshCharacterSelection() {
 
 void TitleScreen::displayServerModWarning(String const& message, std::function<void()> onAccept, std::function<void()> onCancel) {
   auto assets = Root::singleton().assets();
-  m_serverModWarningDialog = make_shared<ConfirmationDialog>();
-  m_serverModWarningDialog->displayConfirmation(
-      JsonObject{
-          {"paneLayout", "/interface/windowconfig/warpout.config:paneLayout"},
-          {"title", Localization::getString(assets, "serverModWarning.title", "Unknown Server Mods")},
-          {"subtitle", Localization::getString(assets, "serverModWarning.subtitle", "Security Warning")},
-          {"message", message},
-          {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust & Sync")},
-          {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")},
-      },
-      [onAccept](Widget*) {
-        if (onAccept)
-          onAccept();
-      },
-      [onCancel](Widget*) {
-        if (onCancel)
-          onCancel();
-      });
-  m_paneManager.displayPane(PaneLayer::ModalWindow, m_serverModWarningDialog);
+  try {
+    m_serverModWarningDialog = make_shared<ConfirmationDialog>();
+    m_serverModWarningDialog->displayConfirmation(
+        JsonObject{
+            {"paneLayout", "/interface/windowconfig/warpout.config:paneLayout"},
+            {"title", Localization::getString(assets, "serverModWarning.title", "Unknown Server Mods")},
+            {"subtitle", Localization::getString(assets, "serverModWarning.subtitle", "Security Warning")},
+            {"message", message},
+            {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust & Sync")},
+            {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")},
+        },
+        [onAccept](Widget*) {
+          if (onAccept)
+            onAccept();
+        },
+        [onCancel](Widget*) {
+          if (onCancel)
+            onCancel();
+        });
+    m_paneManager.displayPane(PaneLayer::ModalWindow, m_serverModWarningDialog);
+  } catch (std::exception const& e) {
+    Logger::error("[xSB] Exception thrown while displaying server warning dialogue, cancelling mod synchronisation: {}", outputException(e, true));
+    m_serverModWarningDialog.reset();
+    onCancel();
+  }
 }
 
 void TitleScreen::stopMusic() {
