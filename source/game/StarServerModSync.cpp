@@ -263,74 +263,76 @@ String ServerModSync::formatSecurityWarning(
     String const& serverDisplayAddress,
     List<ServerModEntry> const& missingWorkshopMods,
     size_t totalStreamedMods) {
-  String downloadTag = Localization::getString("serverModWarning.downloadTag", " (download)");
-
-  StringList previewLines;
-  size_t maxPreview = 6;
-  size_t shown = 0;
-  auto appendPreview = [&](ServerModEntry const& entry, String const& tag) {
-    if (shown >= maxPreview)
-      return;
-    if (!entry.workshopId.empty()) {
-      previewLines.append(Localization::format(
-          "serverModWarning.modEntryWorkshop",
-          "  - <name> [Workshop #<workshopId>]<tag>",
-          {{"name", entry.name}, {"workshopId", entry.workshopId}, {"tag", tag}}));
-    } else {
-      previewLines.append(Localization::format(
-          "serverModWarning.modEntryLocal",
-          "  - <name><tag>",
-          {{"name", entry.name}, {"tag", tag}}));
-    }
-    ++shown;
-  };
-
-  for (auto const& m : missingWorkshopMods)
-    appendPreview(m, downloadTag);
-  for (auto const& m : serverList.mods) {
-    if (shown >= maxPreview)
-      break;
-    bool alreadyShown = false;
-    for (auto const& miss : missingWorkshopMods) {
-      if (miss.modId == m.modId) {
-        alreadyShown = true;
-        break;
-      }
-    }
-    if (!alreadyShown)
-      appendPreview(m, "");
-  }
-
-  String remainingNote;
-  if (totalStreamedMods > shown) {
-    remainingNote = Localization::format(
-        "serverModWarning.moreMods",
-        "\n  ... and <count> more mod(s).",
-        {{"count", toString(totalStreamedMods - shown)}});
-  }
+  // String downloadTag = Localization::getString("serverModWarning.downloadTag", " (download)");
+  //
+  // StringList previewLines;
+  // size_t maxPreview = 6;
+  // size_t shown = 0;
+  // auto appendPreview = [&](ServerModEntry const& entry, String const& tag) {
+  //   if (shown >= maxPreview)
+  //     return;
+  //   if (!entry.workshopId.empty()) {
+  //     previewLines.append(Localization::format(
+  //         "serverModWarning.modEntryWorkshop",
+  //         "  - <name> [Workshop #<workshopId>]<tag>",
+  //         {{"name", entry.name}, {"workshopId", entry.workshopId}, {"tag", tag}}));
+  //   } else {
+  //     previewLines.append(Localization::format(
+  //         "serverModWarning.modEntryLocal",
+  //         "  - <name><tag>",
+  //         {{"name", entry.name}, {"tag", tag}}));
+  //   }
+  //   ++shown;
+  // };
+  //
+  // for (auto const& m : missingWorkshopMods)
+  //   appendPreview(m, downloadTag);
+  // for (auto const& m : serverList.mods) {
+  //   if (shown >= maxPreview)
+  //     break;
+  //   bool alreadyShown = false;
+  //   for (auto const& miss : missingWorkshopMods) {
+  //     if (miss.modId == m.modId) {
+  //       alreadyShown = true;
+  //       break;
+  //     }
+  //   }
+  //   if (!alreadyShown)
+  //     appendPreview(m, "");
+  // }
+  //
+  // String remainingNote;
+  // if (totalStreamedMods > shown) {
+  //   remainingNote = Localization::format(
+  //       "serverModWarning.moreMods",
+  //       "\n  ... and <count> more mod(s).",
+  //       {{"count", toString(totalStreamedMods - shown)}});
+  // }
 
   String collectionLine;
   if (!serverList.workshopCollectionId.empty()) {
     collectionLine = Localization::format(
         "serverModWarning.collectionLine",
-        "\nWorkshop Collection: #<collectionId>",
+        "\n^yellow;Workshop collection:^reset; #<collectionId>",
         {{"collectionId", serverList.workshopCollectionId}});
   }
 
   return Localization::format(
       "serverModWarning.message",
-      "^orange;SECURITY WARNING - UNKNOWN SERVER^reset;\n\n"
-      "Server '<serverName>' (<address>) wants to stream <totalMods> mod(s) (<missingMods> to download from Steam Workshop).<collectionLine>\n\n"
-      "Only download and enable mods from servers you trust. Mods may contain scripts and custom code.\n\n"
-      "Streamed mods:\n<modList><remainingNote>\n\n"
-      "Your saves will automatically be isolated for this server's non-local mod combination.",
-      {{"serverName", serverList.serverName},
+      // "^orange;SECURITY WARNING - UNKNOWN SERVER^reset;\n\n"
+      "Server '<serverName>' (<address>) wants to stream <totalMods> mod(s) (<missingMods> to download).<collectionLine>\n\n"
+      "Only download and enable mods from servers you trust. Mods may contain scripts and custom code.\n"
+      // "Streamed mods:\n<modList><remainingNote>\n\n"
+      "^orange;If enabled, your saves will be isolated for this mod collection.^reset;",
+      {
+          {"serverName", serverList.serverName},
           {"address", serverDisplayAddress},
           {"totalMods", toString(totalStreamedMods)},
           {"missingMods", toString(missingWorkshopMods.size())},
           {"collectionLine", collectionLine},
-          {"modList", previewLines.join("\n")},
-          {"remainingNote", remainingNote}});
+          // {"modList", previewLines.join("\n")},
+          // {"remainingNote", remainingNote},
+      });
 }
 
 ServerModSyncPlan ServerModSync::planSync(

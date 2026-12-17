@@ -343,11 +343,13 @@ void TitleScreen::displayServerModWarning(String const& message, std::function<v
   m_serverModWarningDialog = make_shared<ConfirmationDialog>();
   m_serverModWarningDialog->displayConfirmation(
       JsonObject{
+          {"paneLayout", "/interface/windowconfig/warpout.config:paneLayout"},
           {"title", Localization::getString(assets, "serverModWarning.title", "Unknown Server Mods")},
           {"subtitle", Localization::getString(assets, "serverModWarning.subtitle", "Security Warning")},
           {"message", message},
           {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust & Sync")},
-          {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")}},
+          {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")},
+      },
       [onAccept](Widget*) {
         if (onAccept)
           onAccept();
