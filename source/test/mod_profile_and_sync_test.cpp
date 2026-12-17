@@ -425,8 +425,9 @@ TEST(ServerModSyncTest, SecurityWarningForUnknownServerAndNonLocalSaveSwap) {
 
   EXPECT_FALSE(plan.serverIsTrusted);
   EXPECT_TRUE(plan.requiresSecurityWarning);
-  EXPECT_TRUE(plan.securityWarningMessage.contains("SECURITY WARNING"));
-  EXPECT_TRUE(plan.securityWarningMessage.contains("9876543210"));
+  // The dialogue supplies its own title and no longer lists individual mods (58925d2).
+  EXPECT_TRUE(plan.securityWarningMessage.contains("Unknown Community Server"));
+  EXPECT_TRUE(plan.securityWarningMessage.contains("play.example.com:21025"));
   ASSERT_EQ(plan.missingWorkshopMods.size(), 1u);
   EXPECT_EQ(plan.missingWorkshopMods[0].workshopId, "9876543210");
 
@@ -521,7 +522,7 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
   EXPECT_EQ(root.codexDatabase().get(), codexBefore.get());
   EXPECT_NE(root.emoteProcessor().get(), emoteBefore.get());
 
-  // 3. ServerModSync::buildServerModList streams configured Workshop mods + loaded non-local mods.
+  // 3. ServerModSync::buildServerModList streams configured Workshop mods; loaded mods without a Workshop ID are left out.
   auto serverManifest = ServerModSync::buildServerModList(root, Uuid());
   ASSERT_TRUE(serverManifest.isValid());
   EXPECT_EQ(serverManifest->serverName, "Integration Test Server");
@@ -538,8 +539,33 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
       foundShaderMod = true;
   }
   EXPECT_TRUE(foundConfiguredWorkshop);
-  EXPECT_TRUE(foundGameplayMod);
+  EXPECT_FALSE(foundGameplayMod); // Non-Workshop mods can't be synced, so they are no longer listed.
   EXPECT_FALSE(foundShaderMod); // Client-only shader mod is NOT streamed as a required gameplay mod!
+
+  // Settings grouped under "workshopSync" win over the top-level ones this Root was configured
+  // with; settings missing from the group still fall back to them.
+  root.configuration()->set("workshopSync", JsonObject{{"serverWorkshopMods", JsonArray{"3242163103"}}});
+  auto groupedManifest = ServerModSync::buildServerModList(root, Uuid());
+  ASSERT_TRUE(groupedManifest.isValid());
+  EXPECT_EQ(groupedManifest->workshopCollectionId, "777888999");
+  bool foundGroupedWorkshop = false;
+  for (auto const& m : groupedManifest->mods) {
+    EXPECT_NE(m.workshopId, "1543219534");
+    if (m.workshopId == "3242163103")
+      foundGroupedWorkshop = true;
+  }
+  EXPECT_TRUE(foundGroupedWorkshop);
+
+  // A null in the group (the default for "serverWorkshopMods") also falls back to the top level.
+  root.configuration()->set("workshopSync", JsonObject{{"serverWorkshopMods", Json()}});
+  auto nullGroupManifest = ServerModSync::buildServerModList(root, Uuid());
+  ASSERT_TRUE(nullGroupManifest.isValid());
+  bool foundTopLevelWorkshop = false;
+  for (auto const& m : nullGroupManifest->mods) {
+    if (m.workshopId == "1543219534")
+      foundTopLevelWorkshop = true;
+  }
+  EXPECT_TRUE(foundTopLevelWorkshop);
 
   // 4. PlayerStorage runtime directory switching isolates metadata & saves per mod combination.
   ModProfileManager profileMgr(storageDir);

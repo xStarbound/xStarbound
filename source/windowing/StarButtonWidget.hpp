@@ -67,6 +67,7 @@ public:
   Vec2I const& pressedOffset() const;
   void setPressedOffset(Vec2I const& offset);
 
+  String const& text() const;
   virtual void setText(String const& text);
   virtual void setFontSize(int size);
   virtual void setFontDirectives(String directives);
