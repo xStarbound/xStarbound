@@ -102,6 +102,7 @@ private:
   void cancelMultiPlayerPrepare();
   void applyServerModSyncPlan(ServerModSyncPlan const& plan, ServerModList const& serverList);
   void finishMultiPlayerPrepare();
+  Maybe<String> multiPlayerPrepareStatus() const;
 
   bool isActionTaken(InterfaceAction action) const;
   bool isActionTakenEdge(InterfaceAction action) const;
@@ -160,7 +161,8 @@ private:
     enum class Phase {
       Probing,
       AwaitingSecurityWarning,
-      DownloadingWorkshopMods
+      DownloadingWorkshopMods,
+      ApplyingMods
     };
     Phase phase = Phase::Probing;
     String displayAddress;
@@ -170,6 +172,9 @@ private:
     ServerModSyncPlan syncPlan;
     StringList pendingWorkshopDownloads;
     double downloadStartTime = 0.0;
+    size_t installedDownloads = 0;
+    // Updates left before the plan is applied, so the "loading" status is drawn first.
+    unsigned applyDelayUpdates = 0;
   };
   ModProfileManagerPtr m_modProfileManager;
   String m_activePlayerStorageDir;

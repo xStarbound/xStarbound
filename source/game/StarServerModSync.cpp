@@ -57,10 +57,17 @@ void ServerModList::write(DataStream& ds) const {
 
 Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& serverUuid) {
   auto config = root.configuration();
-  // auto streamSetting = config->get("streamWorkshopMods");
-  // bool streamEnabled = streamSetting.isType(Json::Type::Bool) ? streamSetting.toBool() : true;
-  // if (!streamEnabled)
-  //   return {};
+  // The sync settings are grouped under "workshopSync". A setting that is missing or null there
+  // is read from its older top-level key, so configs written before the grouping keep working.
+  auto workshopSync = config->get("workshopSync");
+  auto syncSetting = [&](String const& key) -> Json {
+    if (workshopSync.isType(Json::Type::Object)) {
+      auto nested = workshopSync.get(key, Json());
+      if (!nested.isNull())
+        return nested;
+    }
+    return config->get(key);
+  };
 
   bool shouldSendModList = false;
 
@@ -69,7 +76,7 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
   list.serverName = serverNameJson.isType(Json::Type::String) ? serverNameJson.toString() : "An xStarbound Server";
   list.serverUuid = serverUuid;
 
-  auto collectionJson = config->get("serverWorkshopCollection");
+  auto collectionJson = syncSetting("serverWorkshopCollection");
   if (collectionJson.isType(Json::Type::String)) {
     if (auto parsed = SteamWorkshopClient::parseWorkshopId(collectionJson.toString())) {
       shouldSendModList = true;
@@ -86,7 +93,7 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
   StringSet seenWorkshopIds;
 
   // 1. Explicit serverWorkshopMods list from xserver.config / xclient.config.
-  auto explicitMods = config->get("serverWorkshopMods");
+  auto explicitMods = syncSetting("serverWorkshopMods");
   if (explicitMods.isType(Json::Type::Array)) {
     shouldSendModList = true;
     for (auto const& item : explicitMods.iterateArray()) {
@@ -131,7 +138,7 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
   // 2. Auto-detect non-local loaded mods (especially Steam Workshop mods) from active Assets.
   // FezzedOne `"streamEnabled"` now controls specifically whether to automatically scan for installed Workshop mods.
   // Other settings can override the mod list properly now.
-  auto streamSetting = config->get("streamWorkshopMods");
+  auto streamSetting = syncSetting("streamWorkshopMods");
   bool streamEnabled = streamSetting.isType(Json::Type::Bool) ? streamSetting.toBool() : true;
   if (streamEnabled) {
     shouldSendModList = true;

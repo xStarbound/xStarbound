@@ -74,6 +74,9 @@ public:
   void goToMultiPlayerSelectCharacter(bool skipConnection);
   void goToMultiPlayerConnect();
   void goToMultiPlayerPrepare(bool skipConnection);
+  // While a status is set, the connection menu's "connect" button shows it in place of its
+  // caption and is disabled, so a join that is busy syncing mods says so and can't be re-clicked.
+  void setMultiPlayerPrepareStatus(Maybe<String> const& status);
 
   // Refreshes character selection plates after swapping PlayerStorage directories.
   void refreshCharacterSelection();
@@ -147,6 +150,8 @@ private:
   ModProfileManagerPtr m_modProfileManager;
   SaveSwapCallback m_onSaveSwap;
   ConfirmationDialogPtr m_serverModWarningDialog;
+  Maybe<String> m_multiPlayerPrepareStatus;
+  String m_connectButtonCaption;
 
   bool m_skipMultiPlayerConnection;
   String m_connectionAddress;
