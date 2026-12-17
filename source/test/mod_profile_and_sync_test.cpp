@@ -425,8 +425,9 @@ TEST(ServerModSyncTest, SecurityWarningForUnknownServerAndNonLocalSaveSwap) {
 
   EXPECT_FALSE(plan.serverIsTrusted);
   EXPECT_TRUE(plan.requiresSecurityWarning);
-  EXPECT_TRUE(plan.securityWarningMessage.contains("SECURITY WARNING"));
-  EXPECT_TRUE(plan.securityWarningMessage.contains("9876543210"));
+  // The dialogue supplies its own title and no longer lists individual mods (58925d2).
+  EXPECT_TRUE(plan.securityWarningMessage.contains("Unknown Community Server"));
+  EXPECT_TRUE(plan.securityWarningMessage.contains("play.example.com:21025"));
   ASSERT_EQ(plan.missingWorkshopMods.size(), 1u);
   EXPECT_EQ(plan.missingWorkshopMods[0].workshopId, "9876543210");
 
@@ -521,7 +522,7 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
   EXPECT_EQ(root.codexDatabase().get(), codexBefore.get());
   EXPECT_NE(root.emoteProcessor().get(), emoteBefore.get());
 
-  // 3. ServerModSync::buildServerModList streams configured Workshop mods + loaded non-local mods.
+  // 3. ServerModSync::buildServerModList streams configured Workshop mods; loaded mods without a Workshop ID are left out.
   auto serverManifest = ServerModSync::buildServerModList(root, Uuid());
   ASSERT_TRUE(serverManifest.isValid());
   EXPECT_EQ(serverManifest->serverName, "Integration Test Server");
@@ -538,7 +539,7 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
       foundShaderMod = true;
   }
   EXPECT_TRUE(foundConfiguredWorkshop);
-  EXPECT_TRUE(foundGameplayMod);
+  EXPECT_FALSE(foundGameplayMod); // Non-Workshop mods can't be synced, so they are no longer listed.
   EXPECT_FALSE(foundShaderMod); // Client-only shader mod is NOT streamed as a required gameplay mod!
 
   // Settings grouped under "workshopSync" win over the top-level ones this Root was configured
