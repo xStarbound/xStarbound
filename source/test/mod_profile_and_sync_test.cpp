@@ -541,6 +541,31 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
   EXPECT_TRUE(foundGameplayMod);
   EXPECT_FALSE(foundShaderMod); // Client-only shader mod is NOT streamed as a required gameplay mod!
 
+  // Settings grouped under "workshopSync" win over the top-level ones this Root was configured
+  // with; settings missing from the group still fall back to them.
+  root.configuration()->set("workshopSync", JsonObject{{"serverWorkshopMods", JsonArray{"3242163103"}}});
+  auto groupedManifest = ServerModSync::buildServerModList(root, Uuid());
+  ASSERT_TRUE(groupedManifest.isValid());
+  EXPECT_EQ(groupedManifest->workshopCollectionId, "777888999");
+  bool foundGroupedWorkshop = false;
+  for (auto const& m : groupedManifest->mods) {
+    EXPECT_NE(m.workshopId, "1543219534");
+    if (m.workshopId == "3242163103")
+      foundGroupedWorkshop = true;
+  }
+  EXPECT_TRUE(foundGroupedWorkshop);
+
+  // A null in the group (the default for "serverWorkshopMods") also falls back to the top level.
+  root.configuration()->set("workshopSync", JsonObject{{"serverWorkshopMods", Json()}});
+  auto nullGroupManifest = ServerModSync::buildServerModList(root, Uuid());
+  ASSERT_TRUE(nullGroupManifest.isValid());
+  bool foundTopLevelWorkshop = false;
+  for (auto const& m : nullGroupManifest->mods) {
+    if (m.workshopId == "1543219534")
+      foundTopLevelWorkshop = true;
+  }
+  EXPECT_TRUE(foundTopLevelWorkshop);
+
   // 4. PlayerStorage runtime directory switching isolates metadata & saves per mod combination.
   ModProfileManager profileMgr(storageDir);
   SaveDirectories slotA = profileMgr.resolveSaveDirectories({"steam:1543219534"});

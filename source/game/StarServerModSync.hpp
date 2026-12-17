@@ -68,7 +68,8 @@ struct ServerModSyncPlan {
 class ServerModSync {
 public:
   // Server-side: builds the server's streamed Workshop/mod manifest from active asset sources
-  // and configuration ("streamWorkshopMods", "serverWorkshopMods", "serverWorkshopCollection").
+  // and the "workshopSync" configuration ("streamWorkshopMods", "serverWorkshopMods",
+  // "serverWorkshopCollection").
   static Maybe<ServerModList> buildServerModList(Root& root, Uuid const& serverUuid);
 
   // Client-side: performs a backward-compatible pre-connect probe on an open UniverseConnection.
