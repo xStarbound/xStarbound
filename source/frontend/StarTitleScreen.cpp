@@ -364,7 +364,7 @@ void TitleScreen::displayServerModWarning(String const& message, std::function<v
             {"title", Localization::getString(assets, "serverModWarning.title", "Unknown Server Mods")},
             {"subtitle", Localization::getString(assets, "serverModWarning.subtitle", "Security Warning")},
             {"message", message},
-            {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust & Sync")},
+            {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust")},
             {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")},
         },
         [onAccept](Widget*) {
