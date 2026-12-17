@@ -539,7 +539,7 @@ TEST(RootAndSaveSwapIntegrationTest, GranularReloadAndPlayerStorageDirectorySwit
       foundShaderMod = true;
   }
   EXPECT_TRUE(foundConfiguredWorkshop);
-  EXPECT_FALSE(foundGameplayMod); // Non-Workshop mods can't be synced, so they are no longer listed.
+  EXPECT_TRUE(foundGameplayMod);
   EXPECT_FALSE(foundShaderMod); // Client-only shader mod is NOT streamed as a required gameplay mod!
 
   // Settings grouped under "workshopSync" win over the top-level ones this Root was configured

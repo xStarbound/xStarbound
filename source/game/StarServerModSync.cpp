@@ -93,20 +93,25 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
   StringSet seenWorkshopIds;
 
   // 1. Explicit serverWorkshopMods list from xserver.config / xclient.config.
+  // FezzedOne: Also supports `mod:` entries that look for a mod with the specified internal name to sync with (but not download).
   auto explicitMods = syncSetting("serverWorkshopMods");
   if (explicitMods.isType(Json::Type::Array)) {
     shouldSendModList = true;
     for (auto const& item : explicitMods.iterateArray()) {
       ServerModEntry entry;
       if (item.isType(Json::Type::String)) {
-        if (auto parsed = SteamWorkshopClient::parseWorkshopId(item.toString())) {
+        auto itemStr = item.toString();
+        if (itemStr.beginsWith("mod:")) {
+          entry.modId = itemStr;
+          entry.name = itemStr.substr(4);
+        } else if (auto parsed = SteamWorkshopClient::parseWorkshopId(itemStr)) {
           entry.workshopId = *parsed;
           entry.modId = strf("steam:{}", *parsed);
           entry.name = strf("Workshop Mod {}", *parsed);
         } else {
           continue;
         }
-        /* FezzedOne: Unused and disabled for now since non-Workshop mods can't be synced. */
+        /* FezzedOne: Unused and disabled for now. */
         // } else if (item.isType(Json::Type::Object)) {
         //   try {
         //     String rawWid = item.getString("workshopId", "");
@@ -169,8 +174,7 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
           continue;
 
         auto workshopId = SteamWorkshopClient::detectWorkshopId(sourcePath, metadata);
-        // FezzedOne: Non-Workshop mods can't be synced. Don't broadcast them.
-        if (!workshopId) continue;
+        // if (!workshopId) continue;
         if (workshopId && seenWorkshopIds.contains(*workshopId))
           continue;
 
