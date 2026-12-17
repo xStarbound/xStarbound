@@ -50,7 +50,7 @@
       "type" : "label",
       "position" : [25, 40],
       "hAnchor" : "left",
-      "value" : "PATH-TRACED LIGHT"
+      "value" : "XSHADE"
     },
     "pathTracedLightingCheckbox" : {
       "type" : "button",
