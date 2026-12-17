@@ -6,8 +6,6 @@ This is a fork of Starbound's source code; all credit for the original code goes
 
 ## **Download the latest release for Linux and Windows [here](https://github.com/xStarbound/xStarbound/releases/latest).**
 
-### ⚙️ **The xStarbound v5.1 pre-release is available [here](https://github.com/xStarbound/xStarbound/releases/tag/v5.1-pre).**
-
 **Older releases [are also available](https://github.com/xStarbound/xStarbound/releases). FreeBSD builds are available on [GitHub CI](https://github.com/xStarbound/xStarbound/actions).**
 
 ## Features and fixes
@@ -455,7 +453,12 @@ The following OpenStarbound mods have an author who is actively hostile to xStar
 
 While the above mods may be compatible with xStarbound (with or without xSBCompat), no xSBCompat patch will be made for these mods due to the hostility of their author.
 
-Currently, no known mods are Asterbound- or oSBM-only, aside from Asterbound's compatibility shims. In terms of general compatibility caveats, Asterbound shader mods are not compatible with xStarbound or OpenStarbound because Asterbound uses Vulkan.
+The following mods are Asterbound-only:
+
+- [Fleurs Boss Health Bar Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=3857535571) — requires Asterbound-only Lua bindings.
+- [Fleurs Vanilla Boss Health Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3857535700) — requires the Asterbound-only Fleurs Boss Health Bar Framework above.
+
+In terms of general compatibility caveats, Asterbound shader mods are not compatible with xStarbound or OpenStarbound because Asterbound uses Vulkan.
 
 The following mods depend on a Starbound fork other than xStarbound, Asterbound, oSBM or mainline OpenStarbound:
 
