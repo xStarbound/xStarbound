@@ -6,20 +6,22 @@ This is a fork of Starbound's source code; all credit for the original code goes
 
 ## **Download the latest release for Linux and Windows [here](https://github.com/xStarbound/xStarbound/releases/latest).**
 
+### ⚙️ **The xStarbound v5.1 pre-release is available [here](https://github.com/xStarbound/xStarbound/releases/tag/v5.1-pre).**
+
 **Older releases [are also available](https://github.com/xStarbound/xStarbound/releases). FreeBSD builds are available on [GitHub CI](https://github.com/xStarbound/xStarbound/actions).**
 
 ## Features and fixes
 
 ### Main features and fixes
 
-- **Advanced mod and save management, with quality-of-life features.** xClient significantly updates Starbound's mod manager (nearly useless in retail) and adds a save manager on top, plus a quick-access Workshop button and quite a few QoL features for mod management. (By @Rebta; AI-generated code. Some additions by @FezzedOne.)
+- **Advanced mod and save management in v5.1+, with quality-of-life features.** xClient significantly updates Starbound's mod manager (nearly useless in retail) and adds a save manager on top, plus a quick-access Workshop button and quite a few QoL features for mod management. (By @Rebta; AI-generated code. Some additions by @FezzedOne.)
   - Mod/asset files can be hot-swapped (including mod additions and removals) on xClient; reload at the title screen or in xClient's mod manager. Also added full granular mod loading support.
   - Mods can be enabled or disabled in xClient's mod manager without restarting the client.
   - Mod lists and Workshop collections can be tied to mod profiles, which can optionally be bound to isolated player/universe save directories, with the ability to hot-swap save profiles at the tile screen. This is optional; you can instead opt to use one unified save directory across all mod lists and profiles. If you prefer save isolation, you can also duplicate saves into new mod profiles in the save manager.
     - One caveat: The `$storage/modstorage` directory currently persists across all profiles tied to a given xStarbound installation even with save isolation enabled, so mod settings and caches stored there are global.
   - Mods with missing or circular dependencies no longer crash xClient on startup or mod reloads, but are now safely not loaded. There are extra fallbacks for when mods fail to load, and holding **<kbd>Shift</kbd>** when xClient starts up goes into a «safe mode» that unloads all mods, like on tModLoader. If the «safe mode» is triggered on startup, a «Mods were not loaded» warning dialogue pops up when xClient gets to the title screen. (Mostly @fezzedone.)
   - You can mark client-side mods as «local only» (and thus persistent) for the purpose of server synchronisation and mod profile swaps. This can come in handy if there are client-side mods you like to use with all your servers or modpacks.
-- **Server mod synchronisation.** xClient v5.1+ attempts to synchronise non-client-side Workshop mods and reload with them enabled when connecting to an xServer v5.1 server or P2P host with mod synchronisation enabled. By default, detected Steam Workshop mods are automatically synchronised for seamless server/session switches! Mod synchronisation uses the Steam Workshop for mod downloads and thus requires Steam on the client side and xStarbound v5.1+ (or a protocol-compatible server) on the server, and your server's mods need to be publicly available on the Workshop. The netcode used is seamlessly compatible with non-xStarbound clients and servers that don't support it. (By @Rebta; AI-generated code.)
+- **Server mod synchronisation in v5.1+.** xClient v5.1+ attempts to synchronise non-client-side Workshop mods and reload with them enabled when connecting to an xServer v5.1 server or P2P host with mod synchronisation enabled. By default, detected Steam Workshop mods are automatically synchronised for seamless server/session switches! Mod synchronisation uses the Steam Workshop for mod downloads and thus requires Steam on the client side and xStarbound v5.1+ (or a protocol-compatible server) on the server, and your server's mods need to be publicly available on the Workshop. The netcode used is seamlessly compatible with non-xStarbound clients and servers that don't support it. (By @Rebta; AI-generated code.)
 
   Several optional settings have been added to `xserver.config` (and `xclient.config` on Steam P2P hosts):
   - `"streamWorkshopMods"`: Boolean; defaults to `true`. If `true`, automatically streams all detected Workshop mods (with Workshop IDs) on the server or host to supported xClient v5.1 clients.
