@@ -1,6 +1,7 @@
 #include "StarClientApplication.hpp"
 #include "StarConfiguration.hpp"
 #include "StarLexicalCast.hpp"
+#include "StarLocalization.hpp"
 #include "StarLogging.hpp"
 #include "StarNetPacketSocket.hpp"
 #include "StarPlayerStorage.hpp"
@@ -234,8 +235,8 @@ void ClientApplication::updateMultiPlayerPrepare() {
         Logger::info("ClientApplication: Triggered Steam Workshop download for {} missing server mod(s)",
             state->pendingWorkshopDownloads.size());
       } else {
-        applyServerModSyncPlan(state->syncPlan, state->serverModList);
-        finishMultiPlayerPrepare();
+        state->applyDelayUpdates = 2;
+        state->phase = ServerPrepareState::Phase::ApplyingMods;
       }
     };
 
@@ -269,14 +270,16 @@ void ClientApplication::updateMultiPlayerPrepare() {
   if (state->phase == ServerPrepareState::Phase::DownloadingWorkshopMods) {
     auto ugc = appController()->userGeneratedContentService();
     bool allReady = true;
+    size_t installed = 0;
     if (ugc) {
       for (auto const& wid : state->pendingWorkshopDownloads) {
-        if (!ugc->isContentInstalled(wid)) {
+        if (ugc->isContentInstalled(wid))
+          ++installed;
+        else
           allReady = false;
-          break;
-        }
       }
     }
+    state->installedDownloads = installed;
 
     bool timedOut = (Time::monotonicTime() - state->downloadStartTime) > 60.0;
     if (allReady || timedOut) {
@@ -291,9 +294,39 @@ void ClientApplication::updateMultiPlayerPrepare() {
       if (timedOut && !allReady)
         Logger::warn("ClientApplication: Timed out waiting for some Steam Workshop downloads; proceeding with available mods");
 
-      applyServerModSyncPlan(state->syncPlan, state->serverModList);
-      finishMultiPlayerPrepare();
+      state->applyDelayUpdates = 2;
+      state->phase = ServerPrepareState::Phase::ApplyingMods;
     }
+    return;
+  }
+
+  if (state->phase == ServerPrepareState::Phase::ApplyingMods) {
+    // Applying the plan reloads mods on this thread, which freezes the window while it runs.
+    if (state->applyDelayUpdates > 0) {
+      --state->applyDelayUpdates;
+      return;
+    }
+    applyServerModSyncPlan(state->syncPlan, state->serverModList);
+    finishMultiPlayerPrepare();
+  }
+}
+
+Maybe<String> ClientApplication::multiPlayerPrepareStatus() const {
+  if (!m_serverPrepareState)
+    return {};
+
+  auto const& state = *m_serverPrepareState;
+  switch (state.phase) {
+    case ServerPrepareState::Phase::Probing:
+      return Localization::getString("serverModSync.statusChecking", "Checking mods...");
+    case ServerPrepareState::Phase::DownloadingWorkshopMods:
+      return Localization::format("serverModSync.statusDownloading", "Mods <done>/<total>...",
+          {{"done", toString(state.installedDownloads)}, {"total", toString(state.pendingWorkshopDownloads.size())}});
+    case ServerPrepareState::Phase::ApplyingMods:
+      return Localization::getString("serverModSync.statusApplying", "Loading mods...");
+    default:
+      // The trust warning dialogue is up and speaks for itself.
+      return {};
   }
 }
 

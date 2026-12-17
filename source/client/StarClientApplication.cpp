@@ -1398,10 +1398,12 @@ void ClientApplication::updateTitle(float dt) {
       beginMultiPlayerPrepare();
     else
       updateMultiPlayerPrepare();
+    m_titleScreen->setMultiPlayerPrepareStatus(multiPlayerPrepareStatus());
 
   } else {
     if (m_serverPrepareState)
       cancelMultiPlayerPrepare();
+    m_titleScreen->setMultiPlayerPrepareStatus({});
 
     if (m_titleScreen->currentState() == TitleState::StartSinglePlayer) {
       changeState(MainAppState::SinglePlayer);
