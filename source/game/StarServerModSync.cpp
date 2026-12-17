@@ -57,10 +57,12 @@ void ServerModList::write(DataStream& ds) const {
 
 Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& serverUuid) {
   auto config = root.configuration();
-  auto streamSetting = config->get("streamWorkshopMods");
-  bool streamEnabled = streamSetting.isType(Json::Type::Bool) ? streamSetting.toBool() : true;
-  if (!streamEnabled)
-    return {};
+  // auto streamSetting = config->get("streamWorkshopMods");
+  // bool streamEnabled = streamSetting.isType(Json::Type::Bool) ? streamSetting.toBool() : true;
+  // if (!streamEnabled)
+  //   return {};
+
+  bool shouldSendModList = false;
 
   ServerModList list;
   auto serverNameJson = config->get("serverName");
@@ -69,10 +71,14 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
 
   auto collectionJson = config->get("serverWorkshopCollection");
   if (collectionJson.isType(Json::Type::String)) {
-    if (auto parsed = SteamWorkshopClient::parseWorkshopId(collectionJson.toString()))
+    if (auto parsed = SteamWorkshopClient::parseWorkshopId(collectionJson.toString())) {
+      shouldSendModList = true;
       list.workshopCollectionId = *parsed;
+    }
   }
 
+  // FezzedOne: Note: `"requireServerMods"` is currently unused. Not planning to implement this
+  // unless some server owner actually wants it.
   auto requireJson = config->get("requireServerMods");
   list.requireMods = requireJson.isType(Json::Type::Bool) ? requireJson.toBool() : false;
 
@@ -82,6 +88,7 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
   // 1. Explicit serverWorkshopMods list from xserver.config / xclient.config.
   auto explicitMods = config->get("serverWorkshopMods");
   if (explicitMods.isType(Json::Type::Array)) {
+    shouldSendModList = true;
     for (auto const& item : explicitMods.iterateArray()) {
       ServerModEntry entry;
       if (item.isType(Json::Type::String)) {
@@ -92,16 +99,22 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
         } else {
           continue;
         }
-      } else if (item.isType(Json::Type::Object)) {
-        String rawWid = item.getString("workshopId", "");
-        if (auto parsed = SteamWorkshopClient::parseWorkshopId(rawWid))
-          entry.workshopId = *parsed;
-        entry.name = item.getString("name", entry.workshopId.empty() ? "Unnamed Mod" : strf("Workshop Mod {}", entry.workshopId));
-        entry.version = item.getString("version", "");
-        entry.localOnly = item.getBool("localOnly", false);
-        entry.required = item.getBool("required", true);
-        entry.modId = item.getString("modId",
-            !entry.workshopId.empty() ? strf("steam:{}", entry.workshopId) : strf("mod:{}", entry.name.toLower()));
+        /* FezzedOne: Unused and disabled for now since non-Workshop mods can't be synced. */
+        // } else if (item.isType(Json::Type::Object)) {
+        //   try {
+        //     String rawWid = item.getString("workshopId", "");
+        //     if (auto parsed = SteamWorkshopClient::parseWorkshopId(rawWid))
+        //       entry.workshopId = *parsed;
+        //     entry.name = item.getString("name", entry.workshopId.empty() ? "Unnamed Mod" : strf("Workshop Mod {}", entry.workshopId));
+        //     entry.version = item.getString("version", "");
+        //     entry.localOnly = item.getBool("localOnly", false);
+        //     // `"required"` is currently unused.
+        //     entry.required = item.getBool("required", true);
+        //     entry.modId = item.getString("modId",
+        //         !entry.workshopId.empty() ? strf("steam:{}", entry.workshopId) : strf("mod:{}", entry.name.toLower()));
+        //   } catch (JsonException const&) {
+        //     continue;
+        //   }
       } else {
         continue;
       }
@@ -116,63 +129,73 @@ Maybe<ServerModList> ServerModSync::buildServerModList(Root& root, Uuid const& s
   }
 
   // 2. Auto-detect non-local loaded mods (especially Steam Workshop mods) from active Assets.
-  if (auto assets = root.assets()) {
-    for (auto const& sourcePath : assets->assetSources()) {
-      JsonObject metadata;
-      try {
-        metadata = assets->assetSourceMetadata(sourcePath);
-      } catch (StarException const&) {
-        continue;
+  // FezzedOne `"streamEnabled"` now controls specifically whether to automatically scan for installed Workshop mods.
+  // Other settings can override the mod list properly now.
+  auto streamSetting = config->get("streamWorkshopMods");
+  bool streamEnabled = streamSetting.isType(Json::Type::Bool) ? streamSetting.toBool() : true;
+  if (streamEnabled) {
+    shouldSendModList = true;
+    if (auto assets = root.assets()) {
+      for (auto const& sourcePath : assets->assetSources()) {
+        JsonObject metadata;
+        try {
+          metadata = assets->assetSourceMetadata(sourcePath);
+        } catch (StarException const&) {
+          continue;
+        }
+
+        String name;
+        if (auto nameJson = metadata.ptr("name"))
+          name = nameJson->isType(Json::Type::String) ? nameJson->toString() : nameJson->repr();
+        if (name == "base" || name == "xSBassets")
+          continue;
+
+        Maybe<StringList> preloadedPaths;
+        try {
+          preloadedPaths = assets->assetSourcePaths(sourcePath);
+        } catch (StarException const& e) {
+          Logger::warn("[xSB] Exception thrown while getting source paths for loaded mods; skipping: {}", e.what());
+        }
+
+        bool isLocalOnly = ModProfileManager::isModLocalOnlyByMetadataOrAssets(sourcePath, metadata, preloadedPaths);
+        if (isLocalOnly)
+          continue;
+
+        auto workshopId = SteamWorkshopClient::detectWorkshopId(sourcePath, metadata);
+        // FezzedOne: Non-Workshop mods can't be synced. Don't broadcast them.
+        if (!workshopId) continue;
+        if (workshopId && seenWorkshopIds.contains(*workshopId))
+          continue;
+
+        String canonicalId = ModProfileManager::canonicalModId(sourcePath, metadata, workshopId);
+        if (seenModIds.contains(canonicalId))
+          continue;
+
+        ServerModEntry entry;
+        entry.modId = canonicalId;
+        entry.workshopId = workshopId.value("");
+        if (auto friendly = metadata.ptr("friendlyName"))
+          entry.name = friendly->isType(Json::Type::String) ? friendly->toString() : friendly->repr();
+        else if (!name.empty())
+          entry.name = name;
+        else
+          entry.name = canonicalId;
+
+        if (auto ver = metadata.ptr("version"))
+          entry.version = ver->isType(Json::Type::String) ? ver->toString() : ver->repr();
+
+        entry.localOnly = false;
+        entry.required = true;
+
+        seenModIds.add(entry.modId);
+        if (!entry.workshopId.empty())
+          seenWorkshopIds.add(entry.workshopId);
+        list.mods.append(std::move(entry));
       }
-
-      String name;
-      if (auto nameJson = metadata.ptr("name"))
-        name = nameJson->isType(Json::Type::String) ? nameJson->toString() : nameJson->repr();
-      if (name == "base" || name == "xSBassets")
-        continue;
-
-      Maybe<StringList> preloadedPaths;
-      try {
-        preloadedPaths = assets->assetSourcePaths(sourcePath);
-      } catch (StarException const&) {
-      }
-
-      bool isLocalOnly = ModProfileManager::isModLocalOnlyByMetadataOrAssets(sourcePath, metadata, preloadedPaths);
-      if (isLocalOnly)
-        continue;
-
-      auto workshopId = SteamWorkshopClient::detectWorkshopId(sourcePath, metadata);
-      if (workshopId && seenWorkshopIds.contains(*workshopId))
-        continue;
-
-      String canonicalId = ModProfileManager::canonicalModId(sourcePath, metadata, workshopId);
-      if (seenModIds.contains(canonicalId))
-        continue;
-
-      ServerModEntry entry;
-      entry.modId = canonicalId;
-      entry.workshopId = workshopId.value("");
-      if (auto friendly = metadata.ptr("friendlyName"))
-        entry.name = friendly->isType(Json::Type::String) ? friendly->toString() : friendly->repr();
-      else if (!name.empty())
-        entry.name = name;
-      else
-        entry.name = canonicalId;
-
-      if (auto ver = metadata.ptr("version"))
-        entry.version = ver->isType(Json::Type::String) ? ver->toString() : ver->repr();
-
-      entry.localOnly = false;
-      entry.required = true;
-
-      seenModIds.add(entry.modId);
-      if (!entry.workshopId.empty())
-        seenWorkshopIds.add(entry.workshopId);
-      list.mods.append(std::move(entry));
     }
   }
 
-  return list;
+  return shouldSendModList ? list : Maybe<ServerModList>{};
 }
 
 ServerModProbeResult ServerModSync::probeServerModList(UniverseConnection connection, unsigned timeoutMs) {
