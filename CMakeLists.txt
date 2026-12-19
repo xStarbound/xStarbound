@@ -667,7 +667,7 @@ find_package(Opus CONFIG QUIET)
 # regex handling, removes the need for certain mod compatibility patches.
 find_package(re2 CONFIG QUIET)
 if(NOT TARGET re2::re2)
-    find_package(re2 MODULE REQUIRED)
+    find_package(re2 MODULE QUIET)
 endif()
 if(NOT TARGET Ogg::ogg)
     find_package(Ogg MODULE REQUIRED)

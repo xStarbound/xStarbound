@@ -15,7 +15,7 @@ find_package_handle_standard_args(re2
         REQUIRED_VARS re2_INCLUDE_DIRS re2_LIBRARY
 )
 
-if(NOT TARGET re2::re2)
+if(re2_FOUND AND NOT TARGET re2::re2)
     add_library(re2::re2 UNKNOWN IMPORTED)
     set_target_properties(re2::re2 PROPERTIES
             IMPORTED_LOCATION "${re2_LIBRARY}"
