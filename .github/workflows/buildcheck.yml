@@ -184,7 +184,7 @@ jobs:
           copyback: true
           cache-after-prepare: true
           prepare: |
-            pkg install -y cmake ninja git pkgconf sdl2 png freetype2 libogg libvorbis opus glew mesa-libs libGLU libX11 libxcb libXrender libXi libxkbcommon googletest
+            pkg install -y cmake ninja git pkgconf re2 sdl2 png freetype2 libogg libvorbis opus glew mesa-libs libGLU libX11 libxcb libXrender libXi libxkbcommon googletest
 
       - name: Configure CMake
         shell: freebsd {0}
@@ -228,7 +228,7 @@ jobs:
           copyback: true
           cache-after-prepare: true
           prepare: |
-            pkg install -y cmake ninja git pkgconf sdl2 png freetype2 libogg libvorbis opus glew mesa-libs libGLU libX11 libxcb libXrender libXi libxkbcommon
+            pkg install -y cmake ninja git pkgconf re2 sdl2 png freetype2 libogg libvorbis opus glew mesa-libs libGLU libX11 libxcb libXrender libXi libxkbcommon
 
       - name: Configure CMake
         shell: freebsd {0}
