@@ -11,6 +11,8 @@ add_subdirectory(fmt)
 add_subdirectory(lua)
 add_subdirectory(tinyformat)
 add_subdirectory(xxhash)
+add_subdirectory(abseil)
+add_subdirectory(re2)
 
 if(STAR_USE_RPMALLOC)
   add_subdirectory(rpmalloc)
@@ -28,6 +30,8 @@ if(STAR_USE_RPMALLOC)
           tinyformat
           xxhash
           rpmalloc
+          abseil
+          re2
           ${STAR_EXT_LIBS}
   )
 else()
@@ -38,6 +42,8 @@ else()
           pluto
           tinyformat
           xxhash
+          abseil
+          re2
           ${STAR_EXT_LIBS}
   )
 endif()

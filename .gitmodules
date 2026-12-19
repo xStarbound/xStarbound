@@ -4,3 +4,9 @@
 [submodule "tracy"]
 	path = tracy
 	url = https://github.com/wolfpld/tracy.git
+[submodule "source/extern/abseil"]
+	path = source/extern/abseil
+	url = https://github.com/abseil/abseil-cpp.git
+[submodule "source/extern/re2"]
+	path = source/extern/re2
+	url = https://github.com/google/re2.git

@@ -663,9 +663,7 @@ find_package(Freetype REQUIRED)
 find_package(Ogg CONFIG QUIET)
 find_package(Vorbis CONFIG QUIET)
 find_package(Opus CONFIG QUIET)
-# FezzedOne: re2 is now required on xStarbound. This library allows safely handling untrusted regexes and, in addition to special
-# regex handling, removes the need for certain mod compatibility patches.
-find_package(re2 CONFIG REQUIRED)
+# find_package(re2 CONFIG REQUIRED)
 if(NOT TARGET Ogg::ogg)
     find_package(Ogg MODULE REQUIRED)
 endif()
@@ -700,6 +698,7 @@ if(STAR_CROSS_COMPILE AND NOT (STAR_COMPILER STREQUAL "msvc" OR STAR_COMPILER ST
             PNG::PNG
             ZLIB::ZLIB
             "bcrypt"
+            # $<IF:$<TARGET_EXISTS:re2::re2>,re2::re2,re2>
     )
 else()
 
@@ -711,7 +710,7 @@ else()
             PNG::PNG
             ZLIB::ZLIB
             Opus::opus
-            $<IF:$<TARGET_EXISTS:re2::re2>,re2::re2,re2>
+            # $<IF:$<TARGET_EXISTS:re2::re2>,re2::re2,re2>
     )
 endif()
 
