@@ -33,7 +33,6 @@ if(STAR_USE_RPMALLOC)
           tinyformat
           xxhash
           rpmalloc
-          abseil
           re2
           ${STAR_EXT_LIBS}
   )
@@ -45,7 +44,6 @@ else()
           pluto
           tinyformat
           xxhash
-          abseil
           re2
           ${STAR_EXT_LIBS}
   )
