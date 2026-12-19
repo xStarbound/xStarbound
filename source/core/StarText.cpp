@@ -1,13 +1,22 @@
 #include "StarText.hpp"
 
-#include <regex>
+// #include <regex>
+#include <re2/re2.h>
 
 namespace Star {
 
 namespace Text {
-  static auto stripEscapeRegex = std::regex(strf("\\{:c}[^;]*{:c}", CmdEsc, EndEsc));
+  // FezzedOne: Use RE2 instead. Also borrowed Novaenia's regex fix from OpenStarbound. This allows escape code stripping
+  // to account for cases like `^^;foo;`, which is rendered as an «escaped» `^foo;`, with the internal `^;` (which is
+  // actually processed) hidden.
+  static auto stripEscapeRegex = RE2(strf("\\{:c}[^;{:c}]*{:c}", CmdEsc, CmdEsc, EndEsc));
   String stripEscapeCodes(String const& s) {
-    return std::regex_replace(s.utf8(), stripEscapeRegex, "");
+    // return std::regex_replace(s.utf8(), stripEscapeRegex, "");
+    if (s.empty())
+      return s;
+    std::string result = s.utf8();
+    RE2::GlobalReplace(&result, stripEscapeRegex, "");
+    return String(std::move(result));
   }
 
   static std::string escapeChars = strf("{:c}{:c}", CmdEsc, StartEsc);

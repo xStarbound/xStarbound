@@ -4,15 +4,16 @@
 #include "StarStringView.hpp"
 
 #include <cctype>
-#if defined STAR_COMPILER_GNU || STAR_COMPILER_CLANG
-#ifdef STAR_SYSTEM_FAMILY_UNIX
-#include <regex.h>
-#else
-#include <regex>
-#endif
-#else
-#include <regex>
-#endif
+#include <re2/re2.h>
+// #if defined STAR_COMPILER_GNU || STAR_COMPILER_CLANG
+// #ifdef STAR_SYSTEM_FAMILY_UNIX
+// #include <regex.h>
+// #else
+// #include <regex>
+// #endif
+// #else
+// #include <regex>
+// #endif
 
 namespace Star {
 
@@ -732,74 +733,82 @@ bool String::contains(String const& s, CaseSensitivity cs) const {
 }
 
 bool String::regexMatch(String const& regex, bool full, bool caseSensitive) const {
-#if defined STAR_COMPILER_GNU || STAR_COMPILER_CLANG
-#ifdef STAR_SYSTEM_FAMILY_UNIX
-  String adjustedRegex = full ? ("^" + regex + "$") : regex;   // FezzedOne: Looks slightly hacky, but doubled `^` and `$` modifiers are ignored in POSIX regexes.
-  adjustedRegex = adjustedRegex.replace("\\d", "[[:digit:]]"); // FezzedOne: Another hack because the vanilla assets require support for `\d`.
-
-  regex_t cmpRegex;
-  int value;
-
-  // Parse the regex.
-  if (caseSensitive) value = regcomp(&cmpRegex, adjustedRegex.utf8().c_str(), REG_EXTENDED);
-  else
-    value = regcomp(&cmpRegex, adjustedRegex.utf8().c_str(), REG_EXTENDED | REG_ICASE);
-  if (value) {
-    // We've run into an error.
-    size_t errorLen = regerror(value, &cmpRegex, NULL, 0);
-    char* error = new char[errorLen];
-    (void)regerror(value, &cmpRegex, error, errorLen);
-    regfree(&cmpRegex);
-    std::string errorStr = std::string(error);
-    delete[] error;
-    if (full)
-      throw StringException(strf("error handling regex '{}' (adjusted to '{}') in String::regexMatch: {}",
-          regex, adjustedRegex, String(errorStr)));
-    else
-      throw StringException(strf("error handling regex '{}' in String::regexMatch: {}",
-          regex, String(errorStr)));
-  }
-
-  // Execute the regex.
-  value = regexec(&cmpRegex, utf8().c_str(), 0, NULL, 0);
-
-  // Finish up.
-  regfree(&cmpRegex);
-  if (value == 0) return true;
-  else if (value == REG_NOMATCH)
-    return false;
-  else {
-    if (full)
-      throw StringException(strf("unknown error handling regex '{}' (adjusted to '{}') in String::regexMatch", adjustedRegex, regex));
-    else
-      throw StringException(strf("unknown error handling regex '{}' in String::regexMatch", regex));
-  }
-#else
-  if (full) {
-    if (caseSensitive)
-      return std::regex_match(utf8(), std::regex(regex.utf8()));
-    else
-      return std::regex_match(utf8(), std::regex(regex.utf8(), std::regex::icase));
-  } else {
-    if (caseSensitive)
-      return std::regex_search(utf8(), std::regex(regex.utf8()));
-    else
-      return std::regex_search(utf8(), std::regex(regex.utf8(), std::regex::icase));
-  }
-#endif
-#else
-  if (full) {
-    if (caseSensitive)
-      return std::regex_match(utf8(), std::regex(regex.utf8()));
-    else
-      return std::regex_match(utf8(), std::regex(regex.utf8(), std::regex::icase));
-  } else {
-    if (caseSensitive)
-      return std::regex_search(utf8(), std::regex(regex.utf8()));
-    else
-      return std::regex_search(utf8(), std::regex(regex.utf8(), std::regex::icase));
-  }
-#endif
+  // FezzedOne: Use RE2 due to potentially untrusted regexes.
+  re2::RE2::Options options;
+  options.set_case_sensitive(caseSensitive);
+  options.set_log_errors(false);
+  RE2 compiledRegex(regex.utf8(), options);
+  if (!compiledRegex.ok())
+    throw StringException::format("Regex pattern '{}' is invalid: {}", regex, compiledRegex.error());
+  return full ? RE2::FullMatch(this->utf8(), compiledRegex) : RE2::PartialMatch(this->utf8(), compiledRegex);
+  // #if defined STAR_COMPILER_GNU || STAR_COMPILER_CLANG
+  // #ifdef STAR_SYSTEM_FAMILY_UNIX
+  //   String adjustedRegex = full ? ("^" + regex + "$") : regex;   // FezzedOne: Looks slightly hacky, but doubled `^` and `$` modifiers are ignored in POSIX regexes.
+  //   adjustedRegex = adjustedRegex.replace("\\d", "[[:digit:]]"); // FezzedOne: Another hack because the vanilla assets require support for `\d`.
+  //
+  //   regex_t cmpRegex;
+  //   int value;
+  //
+  //   // Parse the regex.
+  //   if (caseSensitive) value = regcomp(&cmpRegex, adjustedRegex.utf8().c_str(), REG_EXTENDED);
+  //   else
+  //     value = regcomp(&cmpRegex, adjustedRegex.utf8().c_str(), REG_EXTENDED | REG_ICASE);
+  //   if (value) {
+  //     // We've run into an error.
+  //     size_t errorLen = regerror(value, &cmpRegex, NULL, 0);
+  //     char* error = new char[errorLen];
+  //     (void)regerror(value, &cmpRegex, error, errorLen);
+  //     regfree(&cmpRegex);
+  //     std::string errorStr = std::string(error);
+  //     delete[] error;
+  //     if (full)
+  //       throw StringException(strf("error handling regex '{}' (adjusted to '{}') in String::regexMatch: {}",
+  //           regex, adjustedRegex, String(errorStr)));
+  //     else
+  //       throw StringException(strf("error handling regex '{}' in String::regexMatch: {}",
+  //           regex, String(errorStr)));
+  //   }
+  //
+  //   // Execute the regex.
+  //   value = regexec(&cmpRegex, utf8().c_str(), 0, NULL, 0);
+  //
+  //   // Finish up.
+  //   regfree(&cmpRegex);
+  //   if (value == 0) return true;
+  //   else if (value == REG_NOMATCH)
+  //     return false;
+  //   else {
+  //     if (full)
+  //       throw StringException(strf("unknown error handling regex '{}' (adjusted to '{}') in String::regexMatch", adjustedRegex, regex));
+  //     else
+  //       throw StringException(strf("unknown error handling regex '{}' in String::regexMatch", regex));
+  //   }
+  // #else
+  //   if (full) {
+  //     if (caseSensitive)
+  //       return std::regex_match(utf8(), std::regex(regex.utf8()));
+  //     else
+  //       return std::regex_match(utf8(), std::regex(regex.utf8(), std::regex::icase));
+  //   } else {
+  //     if (caseSensitive)
+  //       return std::regex_search(utf8(), std::regex(regex.utf8()));
+  //     else
+  //       return std::regex_search(utf8(), std::regex(regex.utf8(), std::regex::icase));
+  //   }
+  // #endif
+  // #else
+  //   if (full) {
+  //     if (caseSensitive)
+  //       return std::regex_match(utf8(), std::regex(regex.utf8()));
+  //     else
+  //       return std::regex_match(utf8(), std::regex(regex.utf8(), std::regex::icase));
+  //   } else {
+  //     if (caseSensitive)
+  //       return std::regex_search(utf8(), std::regex(regex.utf8()));
+  //     else
+  //       return std::regex_search(utf8(), std::regex(regex.utf8(), std::regex::icase));
+  //   }
+  // #endif
 }
 
 int String::compare(String const& s, CaseSensitivity cs) const {

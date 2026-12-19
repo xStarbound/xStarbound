@@ -1340,25 +1340,6 @@ end)
 
 ::skipPersonaPatch::
 
---- Compatibility patch for Mofurka/Degranon's StarboundTextboxInterface ---
--- Patches a regex to fix an annoying JavaScriptism that renders the chatbox unusable on xStarbound.
-
-if not assets.exists("/interface/StarboundTextboxInterface/textarea/scripts/textbox.lua") then goto skipSBTextBoxPatch end
-modName = "Mofurka/Degranon's StarboundTextboxInterface [internal mod library]"
-
-xpcall(|| -> do
-    for assets.scan("/interface/StarboundTextboxInterface/", ".lua") as scriptPath do
-        local script = assets.bytes(scriptPath)
-        assets.add(scriptPath, script:gsub("\"%[\\\\s\\\\S%]%*\"", "\".*\""))
-    end
-
-    logInfo(modName)
-end, |e| -> do
-    logError(modName, e)
-end)
-
-::skipSBTextBoxPatch::
-
 --- Compatibility patch for Degranon's StarCustomChat ---
 -- Needed to ensure StarCustomChat doesn't screw up connection or entity IDs for xClient and Asterbound clients
 -- mastering multiple characters in a few places. Kind of required if you use xDPC with mainline SCC, since xDPC

@@ -10,7 +10,8 @@
     "libpng",
     "libogg",
     "libvorbis",
-    "opus"
+    "opus",
+    "re2"
   ],
   "features": {
     "gui": {

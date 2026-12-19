@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-set(XSB_VERSION 5.1)
+set(XSB_VERSION 5.1.0.1)
 set(XSB_ASSET_VERSION 5.1)
 set(XSB_NETWORK_VERSION 5.1)
 
@@ -663,6 +663,9 @@ find_package(Freetype REQUIRED)
 find_package(Ogg CONFIG QUIET)
 find_package(Vorbis CONFIG QUIET)
 find_package(Opus CONFIG QUIET)
+# FezzedOne: re2 is now required on xStarbound. This library allows safely handling untrusted regexes and, in addition to special
+# regex handling, removes the need for certain mod compatibility patches.
+find_package(re2 CONFIG REQUIRED)
 if(NOT TARGET Ogg::ogg)
     find_package(Ogg MODULE REQUIRED)
 endif()
@@ -708,6 +711,7 @@ else()
             PNG::PNG
             ZLIB::ZLIB
             Opus::opus
+            $<IF:$<TARGET_EXISTS:re2::re2>,re2::re2,re2>
     )
 endif()
 
