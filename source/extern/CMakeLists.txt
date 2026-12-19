@@ -6,6 +6,9 @@ if(STAR_ENABLE_STEAM_INTEGRATION)
   add_subdirectory(steam)
 endif()
 
+set(ABSL_PROPAGATE_CXX_STD ON)
+set(ABSL_ENABLE_INSTALL ON)
+
 add_subdirectory(curve25519)
 add_subdirectory(fmt)
 add_subdirectory(lua)
