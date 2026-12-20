@@ -454,6 +454,7 @@ While the above mods may be compatible with xStarbound (with or without xSBCompa
 
 The following mods are Asterbound-only:
 
+- [Bloom Shader - Asterbound Patch](https://steamcommunity.com/sharedfiles/filedetails/?id=3858791708) — as it says on the tin. Neither compatible with nor necessary on xStarbound.
 - [Fleurs Boss Health Bar Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=3857535571) — requires Asterbound-only Lua bindings.
 - [Fleurs Vanilla Boss Health Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3857535700) — requires the Asterbound-only Fleurs Boss Health Bar Framework above.
 
