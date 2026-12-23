@@ -352,6 +352,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
   - [AR's Shader's Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3487232242).
   - [Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151049).
   - [Far Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3511613628).
+  - [Perceptual Lighting](https://steamcommunity.com/sharedfiles/filedetails/?id=3860997190) — not toggleable in the shader settings window and also makes xClient's alpha fullbright toggle useless while loaded. Toggle this mod by enabling or disabling it in xClient's mod manager and reloading.
   - [Psychedelic Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3573193020).
   - [NostalgiaLights](https://steamcommunity.com/sharedfiles/filedetails/?id=3845859384).
   - [Recolour Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151263).
