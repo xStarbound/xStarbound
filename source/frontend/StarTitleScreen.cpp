@@ -21,6 +21,7 @@
 #include "StarRoot.hpp"
 #include "StarSteamWorkshopClient.hpp"
 #include "StarTextBoxWidget.hpp"
+#include "StarTime.hpp"
 
 namespace Star {
 
@@ -190,8 +191,37 @@ void TitleScreen::render() {
 
     Vec2F position = Vec2F(m_guiContext->windowSize()).piecewiseMultiply(origin);
     position += offset - imageSize.piecewiseMultiply(origin);
+
+    // Optional fifth entry: an object of effects. `drift` slides the image back and forth
+    // (amplitude in interface pixels, period in seconds, phase in turns) and `pulse` fades
+    // it between two opacities. Both are sine waves, so the motion loops seamlessly.
+    Vec4B colour = Vec4B::filled(255);
+    Json effects = backdropImage.get(4, Json());
+    if (effects.isType(Json::Type::Object)) {
+      double now = Time::monotonicTime();
+      auto wave = [now](float period, float phase) -> float {
+        if (period == 0.0f)
+          return 0.0f;
+        return (float)std::sin((now / (double)period + (double)phase) * 2.0 * Constants::pi);
+      };
+      Json drift = effects.get("drift", Json());
+      if (drift.isType(Json::Type::Object)) {
+        Vec2F amplitude = jsonToVec2F(drift.getArray("amplitude", {0.0f, 0.0f}));
+        Vec2F period = jsonToVec2F(drift.getArray("period", {0.0f, 0.0f}));
+        Vec2F phase = jsonToVec2F(drift.getArray("phase", {0.0f, 0.0f}));
+        position += Vec2F(amplitude[0] * wave(period[0], phase[0]), amplitude[1] * wave(period[1], phase[1])) * interfaceScale();
+      }
+      Json pulse = effects.get("pulse", Json());
+      if (pulse.isType(Json::Type::Object)) {
+        float lo = pulse.getFloat("min", 0.0f);
+        float hi = pulse.getFloat("max", 1.0f);
+        float level = lo + (hi - lo) * (0.5f + 0.5f * wave(pulse.getFloat("period", 0.0f), pulse.getFloat("phase", 0.0f)));
+        colour[3] = (uint8_t)std::lround(clamp(level, 0.0f, 1.0f) * 255.0f);
+      }
+    }
+
     RectF screenCoords(position, position + imageSize);
-    m_guiContext->drawQuad(image, screenCoords);
+    m_guiContext->drawQuad(image, screenCoords, colour);
   }
 
   m_renderer->flush();
