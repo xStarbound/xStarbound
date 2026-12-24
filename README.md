@@ -238,6 +238,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
   - _Note:_ For client-side controllable «crew» without the need for server-side mods, use [This Squad of Mine](https://steamcommunity.com/sharedfiles/filedetails/?id=3849554936) for advanced functionality or [xPlayer](https://github.com/FezzedOne/xPlayer) for more basic functionality. Both are xStarbound-only!
 - [Cumulative Dynamic Lights](https://steamcommunity.com/sharedfiles/filedetails/?id=3444407977) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Custom Ship Capsule](https://steamcommunity.com/sharedfiles/filedetails/?id=3740868265) — requires xStarbound, Asterbound, oSBM or OpenStarbound. In multiplayer, must be installed on the server.
+- [DHZ Quick Sell](https://steamcommunity.com/sharedfiles/filedetails/?id=3862226050) — requires xStarbound, Asterbound or OpenStarbound for the keybind; the interface requires the keybind to open.
 - [Disable Parallax](https://steamcommunity.com/sharedfiles/filedetails/?id=3748974083) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Double-Tap Hotkey](https://steamcommunity.com/sharedfiles/filedetails/?id=3706488418) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [DPS Meter & Boss Recap](https://steamcommunity.com/sharedfiles/filedetails/?id=3852823437) — requires xStarbound, Asterbound or OpenStarbound for modded boss support. On xStarbound, like other forks, this mod also uses a somewhat nicer «OSB» rendering mode for its overlays.
