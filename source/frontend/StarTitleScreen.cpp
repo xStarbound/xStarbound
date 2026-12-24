@@ -250,6 +250,8 @@ void TitleScreen::update(float dt) {
     }
   }
 
+// @FezzedOne: Disabled mod file polling on Windows because Windows's filesystem handling is fucking garbage.
+#ifndef STAR_SYSTEM_WINDOWS
   if (!finishedState()) {
     m_modWatchPollAccum += dt;
     if (m_modWatchPollAccum >= 0.5f) {
@@ -267,6 +269,7 @@ void TitleScreen::update(float dt) {
       }
     }
   }
+#endif
 
   m_cursor.update(dt);
 

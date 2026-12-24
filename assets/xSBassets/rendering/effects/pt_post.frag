@@ -18,6 +18,7 @@ uniform int ptPerfFastBloom;
 uniform int ptPerfFastCaustics;
 uniform int ptFeatShafts;
 uniform int ptFeatBloom;
+uniform int ptFeatCaustics;
 
 in vec2 fragmentUv;
 in vec2 fragmentWorldPosition;
@@ -104,6 +105,7 @@ void main() {
           : smoothstep(0.05, 0.20, cellLiq) * (1.0 - smoothstep(cellLiq - 0.07, cellLiq + 0.02, subY));
 
       if (waterMask > 0.01) {
+        bool enableCaustics = (ptFeatCaustics != 0);
         bool fastCaustics = (ptPerfFastCaustics != 0);
         vec2 wPos = fragmentWorldPosition;
         float wx = sin(wPos.y * 2.5 + worldTime * 2.6 + sin(wPos.x * 1.2 - worldTime * 1.3));
@@ -142,34 +144,36 @@ void main() {
           }
         }
 
-        vec3 localLight = texture(ptLightMap, baseUv).rgb;
-        float lightStrength = clamp(luminance(localLight) * 1.15, 0.0, 1.35);
-        if (lightStrength > 0.04) {
-          vec2 warpedPos = wPos + vec2(wx, wy) * 0.14;
-          vec3 chromaWeb;
-          if (fastCaustics) {
-            vec2 cUv = vec2(warpedPos.x * 0.55 + warpedPos.y * 0.12, warpedPos.y * 0.68);
-            float web = fastCausticWeb(cUv, worldTime);
-            chromaWeb = vec3(web * 0.92, web * 1.04, web * 1.15);
-          } else {
-            vec2 cUv1 = vec2(warpedPos.x * 0.44 + warpedPos.y * 0.10, warpedPos.y * 0.56)
-                      + vec2(worldTime * 0.16, -worldTime * 0.08);
-            vec2 cUv2 = vec2(warpedPos.x * 0.82 - warpedPos.y * 0.14, warpedPos.y * 0.96)
-                      + vec2(-worldTime * 0.22, worldTime * 0.11);
-            float webA = causticRidge(cUv1, worldTime * 0.95);
-            float webB = causticRidge(cUv2, worldTime * 1.25);
-            float webShifted = causticRidge(cUv1 + vec2(0.045, 0.02), worldTime * 0.95);
-            float webCombined = webA * 0.68 + webB * 0.42 + (webA * webB) * 0.65;
-            chromaWeb = vec3(webCombined * 0.94, webCombined * 1.04, mix(webCombined, webShifted, 0.55) * 1.14);
+        if (enableCaustics) {
+          vec3 localLight = texture(ptLightMap, baseUv).rgb;
+          float lightStrength = clamp(luminance(localLight) * 1.15, 0.0, 1.35);
+          if (lightStrength > 0.04) {
+            vec2 warpedPos = wPos + vec2(wx, wy) * 0.14;
+            vec3 chromaWeb;
+            if (fastCaustics) {
+              vec2 cUv = vec2(warpedPos.x * 0.55 + warpedPos.y * 0.12, warpedPos.y * 0.68);
+              float web = fastCausticWeb(cUv, worldTime);
+              chromaWeb = vec3(web * 0.92, web * 1.04, web * 1.15);
+            } else {
+              vec2 cUv1 = vec2(warpedPos.x * 0.44 + warpedPos.y * 0.10, warpedPos.y * 0.56)
+                        + vec2(worldTime * 0.16, -worldTime * 0.08);
+              vec2 cUv2 = vec2(warpedPos.x * 0.82 - warpedPos.y * 0.14, warpedPos.y * 0.96)
+                        + vec2(-worldTime * 0.22, worldTime * 0.11);
+              float webA = causticRidge(cUv1, worldTime * 0.95);
+              float webB = causticRidge(cUv2, worldTime * 1.25);
+              float webShifted = causticRidge(cUv1 + vec2(0.045, 0.02), worldTime * 0.95);
+              float webCombined = webA * 0.68 + webB * 0.42 + (webA * webB) * 0.65;
+              chromaWeb = vec3(webCombined * 0.94, webCombined * 1.04, mix(webCombined, webShifted, 0.55) * 1.14);
+            }
+
+            float meniscus = (cellAboveLiq < 0.06)
+                ? exp(-pow((subY - cellLiq) * 16.0, 2.0)) * 0.42
+                : 0.0;
+
+            vec3 causticTint = max(localLight, vec3(0.20, 0.55, 0.70));
+            float causticIntensity = (0.19 + 0.09 * fgSolid) * waterMask * lightStrength;
+            color += (chromaWeb * causticIntensity + vec3(0.75, 0.96, 1.05) * (meniscus * lightStrength * waterMask)) * causticTint;
           }
-
-          float meniscus = (cellAboveLiq < 0.06)
-              ? exp(-pow((subY - cellLiq) * 16.0, 2.0)) * 0.42
-              : 0.0;
-
-          vec3 causticTint = max(localLight, vec3(0.20, 0.55, 0.70));
-          float causticIntensity = (0.19 + 0.09 * fgSolid) * waterMask * lightStrength;
-          color += (chromaWeb * causticIntensity + vec3(0.75, 0.96, 1.05) * (meniscus * lightStrength * waterMask)) * causticTint;
         }
       }
     }
