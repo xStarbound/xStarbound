@@ -1,22 +1,18 @@
 {
   "name": "xstarbound",
-  "version": "1.0.0",
-  "default-features": [
-    "gui"
-  ],
-  "dependencies": [
-    "freetype",
-    "zlib",
-    "libpng",
-    "libogg",
-    "libvorbis",
-    "opus"
-  ],
+  "version": "5.1.0.1",
+  "default-features": ["gui"],
+  "dependencies": ["freetype", "zlib", "libpng", "libogg", "libvorbis", "opus"],
   "features": {
     "gui": {
       "description": "Build client GUI",
       "dependencies": [
-        { "name": "sdl2", "default-features": false, "features": ["wayland", "x11", "alsa"], "platform": "linux" },
+        {
+          "name": "sdl2",
+          "default-features": false,
+          "features": ["wayland", "x11", "alsa"],
+          "platform": "linux"
+        },
         { "name": "sdl2", "platform": "!linux" },
         "glew"
       ]
@@ -44,21 +40,15 @@
     },
     "jemalloc": {
       "description": "Use jemalloc memory allocator",
-      "dependencies": [
-        "jemalloc"
-      ]
+      "dependencies": ["jemalloc"]
     },
     "mimalloc": {
       "description": "Use mimalloc memory allocator",
-      "dependencies": [
-        "mimalloc"
-      ]
+      "dependencies": ["mimalloc"]
     },
     "tests": {
       "description": "Build unit tests",
-      "dependencies": [
-        "gtest"
-      ]
+      "dependencies": ["gtest"]
     }
   }
 }

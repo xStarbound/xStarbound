@@ -6,8 +6,6 @@ This is a fork of Starbound's source code; all credit for the original code goes
 
 ## **Download the latest release for Linux and Windows [here](https://github.com/xStarbound/xStarbound/releases/latest).**
 
-### ⚙️ **The xStarbound v5.1 pre-release is available [here](https://github.com/xStarbound/xStarbound/releases/tag/v5.1-pre).**
-
 **Older releases [are also available](https://github.com/xStarbound/xStarbound/releases). FreeBSD builds are available on [GitHub CI](https://github.com/xStarbound/xStarbound/actions).**
 
 ## Features and fixes
@@ -24,16 +22,17 @@ This is a fork of Starbound's source code; all credit for the original code goes
 - **Server mod synchronisation in v5.1+.** xClient attempts to synchronise non-client-side Workshop mods and reload with them enabled when connecting to a compatible server or P2P host with mod synchronisation enabled. By default, detected Steam Workshop mods are automatically synchronised for seamless server/session switches! Mod synchronisation uses the Steam Workshop for mod downloads and requires xStarbound v5.1+ (or a protocol-compatible server) on the server, and your server's mods need to be publicly available on the Workshop. The netcode used for synchronisation is seamlessly compatible with non-xStarbound clients and servers that don't support it. (By @Rebta; AI-generated code.)
 
   Several optional settings have been added to `xserver.config` (and `xclient.config` on Steam P2P hosts):
-  - `"workshopSync"`: JSON object grouping the synchronisation settings below. For configs from before the grouping, each setting is still read from the top level of the config if it's missing from (or `null` in) `"workshopSync"`.
+  - `"workshopSync"`: JSON object grouping the synchronisation settings below. These settings are also detected at the top level of the configuration file if missing from (or `null` in) `"workshopSync"`.
     - `"streamWorkshopMods"`: Boolean; defaults to `true`. If `true`, automatically requests supported xClient v5.1+ clients to synchronise with all detected installed Workshop mods (with Workshop IDs) on the server or host, in addition to any other mods specified in `"specifiedWorkshopMods"` and any collection specified with `"serverWorkshopCollection"`.
     - `"serverWorkshopMods"`: Array of string Workshop IDs or URLs for mods. If present, the server tells supported xClient clients to synchronise the provided Workshop mod list, in addition to any other mods detected if `"streamWorkshopMods"` is enabled and any specified `"serverWorkshopCollection"`.
+      May also contain string non-Workshop mod IDs prefixed with `mod:`. Anything following that prefix is an internal mod name to check for synchronisation; for example, `"mod:xSBCompat"` tells the client to enable and load `"xSBCompat"` if installed on its end. If a non-Workshop mod is not installed and loadable on the client, it is currently skipped. Make sure to tell players to manually install any non-Workshop mods that are required (not optional) to play on the server, or put those required mods on the Workshop.
     - `"serverWorkshopCollection"`: String Workshop collection ID or URL. If present, the server tells supported xClient clients to synchronise the provided Workshop mod collection, in addition to any other mods detected if `"streamWorkshopMods"` is enabled and any explicitly specified «loose» mods in `"serverWorkshopMods"`.
   - `"requireServerMods"`: Boolean; defaults to `false`. Currently unused.
   - `"steamWorkshopDirectory"`: String file path. If specified, xServer (or an xClient host) checks this directory for mods with Workshop IDs to stream to xClient clients. Useful on dedicated servers. Not allowed to be modified by Lua `root` and `assets` configuration bindings.
 
   If none of `"streamWorkshopMods"`, `"serverWorkshopMods"` and `"serverWorkshopCollection"` is present, no mod synchronisation happens. An empty `"serverWorkshopMods"` array (rather than `null` or an unspecified value) requests xClient v5.4+ clients to unload all mods that aren't marked «local only» (client-side).
 
-  _For technical users:_ An additional `"trustedModServers"` configuration setting was added to store a list of trusted servers on xClient. Like `"steamWorkshopDirectory"`, this key cannot be modified by Lua `root` and `assets` configuration bindings. If needed, mod synchronisation can be bypassed by prepending `@` to the server URL/IP address on the connection screen.
+  _For technical users:_ An additional `"trustedModServers"` configuration setting was added to store a list of trusted servers on xClient. Like `"steamWorkshopDirectory"`, this key cannot be modified by Lua `root` and `assets` configuration bindings. If needed, mod synchronisation can be bypassed by prepending `@` to the server URL/IP address on the connection screen. Non-Steam mods are also synchronised (but not automatically downloaded).
 
   _UX change:_ xClient reverses the muliplayer UX flow at the title screen, which now presents the server connection/selection screen first, then shows the character selection screen after clicking **Connect** or hitting **<kbd>Enter</kbd>**. Think _Project Zomboid_ with its per-server saves. This UX change was technically necessary to implement mod synchronisation and save isolation.
 
@@ -239,6 +238,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
   - _Note:_ For client-side controllable «crew» without the need for server-side mods, use [This Squad of Mine](https://steamcommunity.com/sharedfiles/filedetails/?id=3849554936) for advanced functionality or [xPlayer](https://github.com/FezzedOne/xPlayer) for more basic functionality. Both are xStarbound-only!
 - [Cumulative Dynamic Lights](https://steamcommunity.com/sharedfiles/filedetails/?id=3444407977) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Custom Ship Capsule](https://steamcommunity.com/sharedfiles/filedetails/?id=3740868265) — requires xStarbound, Asterbound, oSBM or OpenStarbound. In multiplayer, must be installed on the server.
+- [DHZ Quick Sell](https://steamcommunity.com/sharedfiles/filedetails/?id=3862226050) — requires xStarbound, Asterbound or OpenStarbound for the keybind; the interface requires the keybind to open.
 - [Disable Parallax](https://steamcommunity.com/sharedfiles/filedetails/?id=3748974083) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Double-Tap Hotkey](https://steamcommunity.com/sharedfiles/filedetails/?id=3706488418) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [DPS Meter & Boss Recap](https://steamcommunity.com/sharedfiles/filedetails/?id=3852823437) — requires xStarbound, Asterbound or OpenStarbound for modded boss support. On xStarbound, like other forks, this mod also uses a somewhat nicer «OSB» rendering mode for its overlays.
@@ -312,6 +312,11 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Starburst Rework T6 Armor Recipe Patch](https://steamcommunity.com/sharedfiles/filedetails/?id=3472326270) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [Starlu's Colony Overhaul](https://steamcommunity.com/sharedfiles/filedetails/?id=3852409541) and its [Chinese localisation](https://steamcommunity.com/sharedfiles/filedetails/?id=3852414358) — full functionality, including interactable object configuration for NPCs, requires xStarbound, Asterbound or OpenStarbound. Functionality is significantly more limited on retail.
   - _Note:_ The one feature of this mod that lacks xStarbound support is NPC renaming, which requires non-retail Asterbound/OpenStarbound netcode; the mod's code gracefully degrades in that case. To set villager NPC names, use [NpcSpawner+](https://steamcommunity.com/sharedfiles/filedetails/?id=895140470) or a client-side fork to spawn NPCs with custom names, or swap to an Asterbound/OpenStarbound client/server.
+- [StarCustomChat](https://steamcommunity.com/sharedfiles/filedetails/?id=3208917628) ([GitHub](https://github.com/KrashV/StarCustomChat)) and [StarCustomChatRP](https://steamcommunity.com/sharedfiles/filedetails/?id=3445409664) ([GitHub](https://github.com/KrashV/StarCustomChatRP)) — requires xStarbound, Asterbound or OpenStarbound.
+  - If you regularly visit servers where people do multi-charactering on xStarbound or Asterbound clients, xSBCompat adds an optional patch that allows StarCustomChat to correctly route SCCRP messages and whispers/DMs to xStarbound and Asterbound clients that have swapped player characters, since SCC's code for converting entity IDs to connection IDs is incorrect and only works properly for the first/lowest entity ID in a given client's range of allowed entity IDs. While this «first ID is the player» rule holds for player characters/swaps on OpenStarbound and retail clients (because they lack multi-character support), it doesn't necessarily hold after player swaps on xStarbound and Asterbound.
+  - The optional xSBCompat patch also removes duplicate messages from client-side commands.
+  - The translator and spell check plugins available on StarCustomChat's Discord guild both require the specific `http` API present on OpenStarbound and Asterbound. An xSBCompat patch (which _will_ require `"safeScripts"` to be disabled) with shims for Pluto `http` calls on xStarbound may be added if there is enough demand.
+  - The media embedding feature requires asset embedding support from mainline OpenStarbound's nightly builds and is thus not supported by xStarbound; you won't be able to see images, GIFs and audio files embedded by nightly users. StarCustomChat already gracefully handles OpenStarbound nightly client detection, so no xSBCompat patch is needed here.
 - [StarTechUltimateUpgrade](https://steamcommunity.com/sharedfiles/filedetails/?id=3781692656) — xStarbound, Asterbound, oSBM or OpenStarbound is required because of the «use other techs with Nanofield» functionality.
 - [Subspace Black Market](https://steamcommunity.com/sharedfiles/filedetails/?id=3764065766) — requires xStarbound, Asterbound, oSBM or OpenStarbound for an item-related `root` call.
 - [Swap & Save](https://steamcommunity.com/sharedfiles/filedetails/?id=3828770356) — requires xStarbound v4.6+, Asterbound or OpenStarbound v0.1.16+ for JSON mod storage.
@@ -320,6 +325,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
 - [Terrain Effects](https://steamcommunity.com/sharedfiles/filedetails/?id=3827194183) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
 - [This Squad of Mine](https://steamcommunity.com/sharedfiles/filedetails/?id=3849554936) and its [Lunar Base Navmesh Demo](https://steamcommunity.com/sharedfiles/filedetails/?id=3849577776) — these require xStarbound or Asterbound for scriptable player functionality and multi-charactering support, but are fully client-side and can be used on any server (regardless of whether it's running retail or any fork) without needing the mod installed server-side.
   - _Note:_ If you use retail Starbound, OpenStarbound or oSBM, Crew Commander, which is xStarbound/Asterbound-compatible but _not_ client-side, provides similar functionality. In multiplayer, Crew Commander must be installed server-side to do anything (and for full functionality, it should be an xServer, Asterbound or OpenStarbound server).
+- [Tiles & Furniture](https://steamcommunity.com/sharedfiles/filedetails/?id=3858120588) — requires xStarbound, Asterbound or OpenStarbound. Useful adjunct to Spawnable Item Pack or xSIP.
 - [Time Control Command](https://steamcommunity.com/sharedfiles/filedetails/?id=3256623666) ([GitHub](https://github.com/bongus-jive/TimeControlCommand)) — requires xStarbound, Asterbound or OpenStarbound.
 - [Title Comment](https://steamcommunity.com/sharedfiles/filedetails/?id=3827196450) — requires xStarbound. May or may not have visual issues on oSBM or OpenStarbound.
 - [Toggled Walking](https://steamcommunity.com/sharedfiles/filedetails/?id=3706549533) — requires xStarbound, Asterbound, oSBM or OpenStarbound.
@@ -347,6 +353,7 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
   - [AR's Shader's Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3487232242).
   - [Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151049).
   - [Far Bloom Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3511613628).
+  - [Perceptual Lighting](https://steamcommunity.com/sharedfiles/filedetails/?id=3860997190) — not toggleable in the shader settings window and also makes xClient's alpha fullbright toggle useless while loaded. Toggle this mod by enabling or disabling it in xClient's mod manager and reloading.
   - [Psychedelic Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3573193020).
   - [NostalgiaLights](https://steamcommunity.com/sharedfiles/filedetails/?id=3845859384).
   - [Recolour Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151263).
@@ -360,6 +367,7 @@ The following «[oSB]»- or «[OpenStarbound]»-tagged mods either do not actual
 - [NIGHTMARE Clothin' Pack] — has no particular OpenStarbound or xStarbound support, actually, but the items are designed for clients that support extended cosmetic slots or cosmetic overlays/underlays.
 - [OpenStarbound No Highlights on Scanned Objects and Players](https://steamcommunity.com/sharedfiles/filedetails/?id=3432675895) — has no particular OpenStarbound or xStarbound support, actually.
 - [OSB Armor Dropoff](https://steamcommunity.com/sharedfiles/filedetails/?id=3816648717) — does not actually require OpenStarbound or any other Starbound fork.
+- [oSB Proper Punch](https://www.nexusmods.com/starbound/mods/1143) — ditto.
 - [TBWorkaround](https://steamcommunity.com/sharedfiles/filedetails/?id=3827191933) — does not actually require any Starbound fork; that said, xStarbound is, of course, recommended.
 - [Tiri's Accessories](https://steamcommunity.com/sharedfiles/filedetails/?id=3619906462) — has no particular OpenStarbound or xStarbound support, actually, but the items are designed for clients that support extended cosmetic slots or cosmetic overlays/underlays.
 
@@ -397,13 +405,6 @@ The following OpenStarbound mods require xSBCompat to bypass unnecessary OpenSta
 > - **Beta Hotbar!:** Using xStarbound with xSBCompat enhances this mod by removing the server-side requirement if `"inventorySpoofing"` is enabled in your `xclient.config`; see below for caveats.
 > - **Starbound Title Logo Revert:** Mostly redundant on xClient for obvious reasons, but if you have an ultrawide (or «standard» wide) monitor, this mod's extended `blackbar.png` texture applies on xClient.
 
-One OpenStarbound mod requires an xSBCompat patch to work around a dependency on idiosyncratic OpenStarbound-specific behaviour:
-
-- [StarCustomChat](https://steamcommunity.com/sharedfiles/filedetails/?id=3208917628) ([GitHub](https://github.com/KrashV/StarCustomChat)) and [StarCustomChatRP](https://steamcommunity.com/sharedfiles/filedetails/?id=3445409664) ([GitHub](https://github.com/KrashV/StarCustomChatRP)) — these require a patch to their internal [StarboundTextboxInterface](https://github.com/Mofurka/StarboundTextboxInterface) dependency to fix an internal OpenStarbound-only regex for the chat box. Without this patch, you can't type in the chat box. Other caveats:
-  - The translator and spell check plugins available on StarCustomChat's Discord guild both require the specific `http` API present on OpenStarbound and Asterbound. An xSBCompat patch (which _will_ require `"safeScripts"` to be disabled) with shims for Pluto `http` calls on xStarbound may be added if there is enough demand.
-  - The media embedding feature requires asset embedding support from mainline OpenStarbound's nightly builds and is thus not supported by xStarbound; you won't be able to see images, GIFs and audio files embedded by nightly users. StarCustomChat already gracefully handles OpenStarbound nightly client detection, so no xSBCompat patch is needed here.
-  - _For Asterbound users:_ StarCustomChat is currently incompatible with Asterbound and shows a «needs OpenStarbound, xStarbound or a deprecated DLL mod» dialogue on startup. An Asterbound-based chat mod that supports SCC's embedded media is in the works, but if you need StarCustomChat or SCCRP specifically, use xStarbound (doesn't support embedded media) or nightly OpenStarbound (if you want embedded media support).
-
 </details>
 
 <details>
@@ -430,7 +431,7 @@ xSBCompat also fixes bugs in the following retail mods that are unrelated to xSt
 
 The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due to their reliance on OpenStarbound-specific features, implementations or bugs:
 
-- [AI Crew](https://steamcommunity.com/sharedfiles/filedetails/?id=3802136597) — uses OpenStarbound's version of `http`, not xStarbound's. If you really want compatibility, ask about an xSBCompat wrapper.
+- [AI Crew](https://steamcommunity.com/sharedfiles/filedetails/?id=3802136597) — uses OpenStarbound/Asterbound's version of `http`, not xStarbound's. Ask about an xSBCompat wrapper, or consider using Asterbound instead of OpenStarbound for this mod.
 - [Betabound CosmicExt Quests Fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3747815781) — its CosmicExt dependency (see below) is not compatible with xStarbound.
 - [Character Color Wheel](https://steamcommunity.com/sharedfiles/filedetails/?id=3852979274) — requires OpenStarbound's nightly-only `/editor` implementation. Not compatible with xStarbound, Asterbound, oSBM or stable OpenStarbound. It's recommended to use [Character Editor](https://steamcommunity.com/sharedfiles/filedetails/?id=3782196111) instead.
 - [CosmicExt](https://steamcommunity.com/sharedfiles/filedetails/?id=3632179576) — this OpenStarbound mod's compiled Lua 5.3 bytecode (yes, all the scripts are bytecode!) is not compatible with xStarbound's Pluto interpreter for security reasons, and will log errors.
@@ -438,11 +439,14 @@ The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due 
 - [Crew Band](https://steamcommunity.com/sharedfiles/filedetails/?id=3791721686) — not compatible with xStarbound because it depends on Asterbound/OpenStarbound/oSBM's NPC `songbook` callbacks _and_ retail-incompatible netcode (meaning an Asterbound or OpenStarbound server is _required_). Consider using xClient's retail-netcode-compatible multi-character support (optionally with xPlayer or This Squad of Mine) instead.
 - [Lexicon](https://steamcommunity.com/sharedfiles/filedetails/?id=3856791412) — OpenStarbound mod with the same author as CosmicExt. Also likely has compiled bytecode.
 - [Light Limiter](https://steamcommunity.com/sharedfiles/filedetails/?id=3470727854) — neither compatible with nor necessary on xStarbound for obvious reasons.
-- [NEONPUNK Title Screen [oSB]](https://steamcommunity.com/sharedfiles/filedetails/?id=3359876550) — partially incompatible with xStarbound.
+- [NEONPUNK Title Screen [oSB]](https://steamcommunity.com/sharedfiles/filedetails/?id=3359876550) — partially incompatible with xStarbound due to this mod's dependence on OpenStarbound's title screen changes.
 - [OpenStarbound Revert](https://steamcommunity.com/sharedfiles/filedetails/?id=3509533339) — ditto.
 - [OpenUI](https://steamcommunity.com/workshop/filedetails/?id=3546647977), its [Race Extender](https://steamcommunity.com/sharedfiles/filedetails/?id=3546654953) and other OpenUI extensions — these have glaring visual issues (namely, the main settings dialogue, server connection dialogue and escape/pause menu) that warrant placing these mods under _Mod incompatibilities_.
-- [Phantasy Starbound Title](https://steamcommunity.com/sharedfiles/filedetails/?id=3475986947) — likely not fully compatible with xStarbound.
+- [oSB Proper AI Dialogue](https://www.nexusmods.com/starbound/mods/1144) — incompatible with xStarbound for the same reason that AI Crew is incompatible. The same xSBCompat policy applies. Consider using Asterbound instead of OpenStarbound for this mod.
+- [Phantasy Starbound Title](https://steamcommunity.com/sharedfiles/filedetails/?id=3475986947) — likely not fully compatible with xStarbound due to dependence on OpenStarbound's title screen changes.
 - [Slow Movement](https://steamcommunity.com/sharedfiles/filedetails/?id=3847884010) — depends on a patch to OpenStarbound's Mod Binds dialogue. Several settings are not visible or changeable with xStarbound's equivalent. Roleplayers should consider using FezzedTech on xStarbound instead for similar functionality.
+- [Starbound - Retro Title Replacer](https://steamcommunity.com/sharedfiles/filedetails/?id=3861951728) — likely not fully compatible with xStarbound due to dependence on OpenStarbound's title screen changes.
+- [Starcrash (Cozy Life-Sim)](https://steamcommunity.com/sharedfiles/filedetails/?id=3860680218) and its [Brazilian Portuguese version](https://steamcommunity.com/sharedfiles/filedetails/?id=3860689830) — requires OpenStarbound/Asterbound-only `npc` callbacks and NPC netcode for setting/changing NPC appearances.
 - [Stuck Energy Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3840290285) — is a fix for a (now) stable-OpenStarbound-only bug (which may also manifest on oSBM). Redundant on xStarbound, Asterbound and retail Starbound.
 
 The following OpenStarbound mods have an author who is actively hostile to xStarbound and potentially Asterbound:
@@ -454,7 +458,13 @@ The following OpenStarbound mods have an author who is actively hostile to xStar
 
 While the above mods may be compatible with xStarbound (with or without xSBCompat), no xSBCompat patch will be made for these mods due to the hostility of their author.
 
-Currently, no known mods are Asterbound- or oSBM-only, aside from Asterbound's compatibility shims. In terms of general compatibility caveats, Asterbound shader mods are not compatible with xStarbound or OpenStarbound because Asterbound uses Vulkan.
+The following mods are Asterbound-only:
+
+- [Bloom Shader - Asterbound Patch](https://steamcommunity.com/sharedfiles/filedetails/?id=3858791708) — as it says on the tin. Neither compatible with nor necessary on xStarbound.
+- [Fleurs Boss Health Bar Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=3857535571) — requires Asterbound-only Lua bindings.
+- [Fleurs Vanilla Boss Health Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3857535700) — requires the Asterbound-only Fleurs Boss Health Bar Framework above.
+
+In terms of general compatibility caveats, Asterbound shader mods are not compatible with xStarbound or OpenStarbound because Asterbound runs on a Vulkan backend instead of OpenGL.
 
 The following mods depend on a Starbound fork other than xStarbound, Asterbound, oSBM or mainline OpenStarbound:
 
@@ -520,11 +530,11 @@ Wayland should work OOTB if you're using the `xclient.sh`. If you're running the
 1. If you're on SteamOS, run `sudo steamos-readonly disable`.
 2. Make sure you have GCC installed; it should come preinstalled on most distros. If not, install your distribution's «base development» package.
 3. Install CMake, Git and the required build libraries for xStarbound:
-   - _Arch-based distros (CachyOS, Endeavour, etc.):_ `sudo pacman -S clang cmake git ninja mesa libx11 glu libxcb libxrender libxi libxkbcommon libxkbcommon-x11 egl-wayland qt6-svg qt6-base sdl2 libpng freetype2 libvorbis opus glew` (you may need to `-Syu` first)
-   - _RPM/`dnf`-based distros:_ `sudo dnf install gcc-c++ clang cmake git ninja-build mesa-libGLU libXrender libXi libxkbcommon egl-wayland qt6-qtbase qt6-qtsvg SDL2-devel libpng-devel freetype-devel libvorbis-devel opus-devel glew-devel` (yes, Fedora doesn't come with a C++ compiler preinstalled!)
-   - _Debian/`apt`-based distros:_ `sudo apt install clang cmake git ninja-build build-essential libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev qt6-base qt6-svg libsdl2-dev libpng-dev libfreetype6-dev libvorbis-dev libopus-dev libglew-dev`
-   - _Gentoo:_ `sudo emerge -a llvm-core/clang dev-vcs/git dev-build/cmake dev-build/ninja media-libs/mesa virtual/glu x11-misc/xcb x11-libs/libGLw x11-libs/libXrender x11-libs/libXi x11-libs/libxkbcommon gui-libs/egl-wayland media-libs/libsdl2 dev-qt/qtbase dev-qt/qtsvg media-libs/freetype media-libs/libvorbis media-libs/libpng media-libs/opus media-libs/glew`
-   - _SteamOS:_ `sudo steamos-readonly disable; sudo pacman -Syu clang cmake git ninja mesa libx11 glu libxcb libxrender libxi libxkbcommon libxkbcommon-x11 egl-wayland qt6-svg qt6-base sdl2 libpng freetype2 libvorbis opus; sudo steamos-readonly enable`
+   - _Arch-based distros (CachyOS, Endeavour, etc.):_ `sudo pacman -S clang cmake git ninja mesa libx11 glu libxcb libxrender libxi libxkbcommon libxkbcommon-x11 egl-wayland qt6-svg qt6-base sdl2 libpng freetype2 libvorbis opus glew re2` (you may need to `-Syu` first)
+   - _RPM/`dnf`-based distros:_ `sudo dnf install gcc-c++ clang cmake git ninja-build mesa-libGLU libXrender libXi libxkbcommon egl-wayland qt6-qtbase qt6-qtsvg SDL2-devel libpng-devel freetype-devel libvorbis-devel opus-devel glew-devel re2-devel` (yes, Fedora doesn't come with a C++ compiler preinstalled!)
+   - _Debian/`apt`-based distros:_ `sudo apt install clang cmake git ninja-build build-essential libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev qt6-base qt6-svg libsdl2-dev libpng-dev libfreetype6-dev libvorbis-dev libopus-dev libglew-dev libre2-dev`
+   - _Gentoo:_ `sudo emerge -a llvm-core/clang dev-vcs/git dev-build/cmake dev-build/ninja media-libs/mesa virtual/glu x11-misc/xcb x11-libs/libGLw x11-libs/libXrender x11-libs/libXi x11-libs/libxkbcommon gui-libs/egl-wayland media-libs/libsdl2 dev-qt/qtbase dev-qt/qtsvg media-libs/freetype media-libs/libvorbis media-libs/libpng media-libs/opus media-libs/glew dev-libs/re2`
+   - _SteamOS:_ `sudo steamos-readonly disable; sudo pacman -Syu clang cmake git ninja mesa libx11 glu libxcb libxrender libxi libxkbcommon libxkbcommon-x11 egl-wayland qt6-svg qt6-base sdl2 libpng freetype2 libvorbis opus re2; sudo steamos-readonly enable`
 4. `git clone --recursive https://github.com/xStarbound/xStarbound.git` (`--recursive` is needed to clone the Opus sources in `$src/extern/opus`, which may be necessary on some configurations)
 5. `cd xStarbound/`
 6. `CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake -DCMAKE_BUILD_TYPE=Release -DSTAR_ENABLE_STEAM_INTEGRATION=ON -DSTAR_USE_RPMALLOC=ON -DPACKAGE_XSB_ASSETS=ON -S . -B build/ -G Ninja` (Clang is recommended now, but you can use `gcc` and `g++` instead for GCC)

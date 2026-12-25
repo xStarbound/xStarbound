@@ -167,7 +167,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
 
   m_assets = Root::singleton().assets();
   auto configuration = Root::singleton().configuration();
-  bool fancyLighting = configuration->get("pathTracedLighting").optBool().value(true);
+  bool fancyLighting = configuration->get("pathTracedLighting").optBool().value(false);
   bool monochromeLighting = configuration->get("monochromeLighting").optBool().value(false);
   bool isFullbright = renderData.isFullbright || m_fullbrightOverride;
 
@@ -179,17 +179,17 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
   Vec2F cameraPos = m_camera.centerWorldPosition();
 
   Vec2F cameraDelta = m_hasPreviousShaderFrame
-      ? renderData.geometry.diff(cameraPos, m_previousShaderCameraPos)
-      : Vec2F(0.0f, 0.0f);
+                          ? renderData.geometry.diff(cameraPos, m_previousShaderCameraPos)
+                          : Vec2F(0.0f, 0.0f);
   Vec2F prevWorldScreenSize = m_hasPreviousShaderFrame ? m_prevWorldScreenSize : worldScreenSize;
   Vec2F prevWorldScreenMin = cameraPos - cameraDelta - prevWorldScreenSize * 0.5f;
 
   auto const& sd = renderData.shaderData;
   Vec2F tileGridOriginDelta = (m_hasPreviousShaderFrame && sd.valid)
-      ? Vec2F(
-            (float)renderData.geometry.diff(sd.tileGridOrigin[0], m_prevTileGridOrigin[0]),
-            (float)(sd.tileGridOrigin[1] - m_prevTileGridOrigin[1]))
-      : Vec2F(0.0f, 0.0f);
+                                  ? Vec2F(
+                                        (float)renderData.geometry.diff(sd.tileGridOrigin[0], m_prevTileGridOrigin[0]),
+                                        (float)(sd.tileGridOrigin[1] - m_prevTileGridOrigin[1]))
+                                  : Vec2F(0.0f, 0.0f);
 
   m_renderer->setGlobalEffectParameter("cameraWorldPosition", cameraPos);
   m_renderer->setGlobalEffectParameter("cameraWorldDelta", cameraDelta);
@@ -242,8 +242,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
           paramFloat("ptPenetrationScale", 1.0f),
           paramFloat("ptSoftShadowScale", 1.0f),
           paramFloat("ptSimplifiedStaticLighting", 0.0f),
-          paramFloat("ptPreventOverlighting", 0.0f)
-        };
+          paramFloat("ptPreventOverlighting", 0.0f)};
       XXHash64 ph;
       ph.push((char const*)sp, sizeof(sp));
       uint64_t pd = ph.digest();

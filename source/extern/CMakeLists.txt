@@ -6,11 +6,16 @@ if(STAR_ENABLE_STEAM_INTEGRATION)
   add_subdirectory(steam)
 endif()
 
+set(ABSL_PROPAGATE_CXX_STD ON)
+set(ABSL_ENABLE_INSTALL ON)
+
 add_subdirectory(curve25519)
 add_subdirectory(fmt)
 add_subdirectory(lua)
 add_subdirectory(tinyformat)
 add_subdirectory(xxhash)
+add_subdirectory(abseil EXCLUDE_FROM_ALL)
+add_subdirectory(re2 EXCLUDE_FROM_ALL)
 
 if(STAR_USE_RPMALLOC)
   add_subdirectory(rpmalloc)
@@ -28,6 +33,7 @@ if(STAR_USE_RPMALLOC)
           tinyformat
           xxhash
           rpmalloc
+          re2
           ${STAR_EXT_LIBS}
   )
 else()
@@ -38,6 +44,7 @@ else()
           pluto
           tinyformat
           xxhash
+          re2
           ${STAR_EXT_LIBS}
   )
 endif()

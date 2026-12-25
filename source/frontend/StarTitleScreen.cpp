@@ -280,6 +280,8 @@ void TitleScreen::update(float dt) {
     }
   }
 
+// @FezzedOne: Disabled mod file polling on Windows because Windows's filesystem handling is fucking garbage.
+#ifndef STAR_SYSTEM_WINDOWS
   if (!finishedState()) {
     m_modWatchPollAccum += dt;
     if (m_modWatchPollAccum >= 0.5f) {
@@ -297,6 +299,7 @@ void TitleScreen::update(float dt) {
       }
     }
   }
+#endif
 
   m_cursor.update(dt);
 
@@ -394,7 +397,7 @@ void TitleScreen::displayServerModWarning(String const& message, std::function<v
             {"title", Localization::getString(assets, "serverModWarning.title", "Unknown Server Mods")},
             {"subtitle", Localization::getString(assets, "serverModWarning.subtitle", "Security Warning")},
             {"message", message},
-            {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust & Sync")},
+            {"okCaption", Localization::getString(assets, "serverModWarning.okCaption", "Trust")},
             {"cancelCaption", Localization::getString(assets, "serverModWarning.cancelCaption", "Cancel")},
         },
         [onAccept](Widget*) {

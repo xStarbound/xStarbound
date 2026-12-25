@@ -1,12 +1,12 @@
 #include "StarTextBoxWidget.hpp"
-#include "StarRoot.hpp"
-#include "StarJsonExtra.hpp"
 #include "StarAssets.hpp"
+#include "StarJsonExtra.hpp"
+#include "StarRoot.hpp"
 
 namespace Star {
 
 TextBoxWidget::TextBoxWidget(String const& startingText, String const& hint, WidgetCallbackFunc callback)
-  : m_text(startingText), m_hint(hint), m_callback(callback) {
+    : m_text(startingText), m_hint(hint), m_callback(callback) {
   auto assets = Root::singleton().assets();
   m_textHidden = false;
   m_regex = ".*";
@@ -52,7 +52,7 @@ void TextBoxWidget::renderImpl() {
   if ((m_maxWidth != -1) && m_overfillMode) {
     context()->setFontSize(m_fontSize);
     int shift = std::max<int>(0, getCursorOffset() - (int)m_maxWidth);
-    pos += Vec2F((float) -shift, 0);
+    pos += Vec2F((float)-shift, 0);
   }
 
   context()->setFontSize(m_fontSize);
@@ -64,10 +64,9 @@ void TextBoxWidget::renderImpl() {
     context()->setFontColor(m_color.mix(Color::rgbf(0, 0, 1), blueRate).toRgba());
     if (m_textHidden) {
       String hiddenText('*', m_text.length());
-      context()->renderInterfaceText(hiddenText, { pos, m_hAnchor, m_vAnchor });
-    }
-    else
-      context()->renderInterfaceText(m_text, { pos, m_hAnchor, m_vAnchor });
+      context()->renderInterfaceText(hiddenText, {pos, m_hAnchor, m_vAnchor});
+    } else
+      context()->renderInterfaceText(m_text, {pos, m_hAnchor, m_vAnchor});
   }
   context()->setDefaultFont();
   context()->setFontProcessingDirectives("");
@@ -107,8 +106,7 @@ int TextBoxWidget::getCursorOffset() { // horizontal only
       size_t chars = m_text.size();
       return (width * chars) * scale + (width * (chars - m_cursorOffset));
     } else {
-      return context()->stringInterfaceWidth(m_text) * scale
-           + context()->stringInterfaceWidth(m_text.substr(m_cursorOffset, m_text.size()));
+      return context()->stringInterfaceWidth(m_text) * scale + context()->stringInterfaceWidth(m_text.substr(m_cursorOffset, m_text.size()));
     }
   } else {
     throw GuiException("Somehow, the value of m_hAnchor became bad");
@@ -119,8 +117,7 @@ int TextBoxWidget::getCursorOffset() { // horizontal only
     size_t chars = m_text.size();
     return (int)std::ceil((width * chars) * scale - (width * (chars - m_cursorOffset)));
   } else {
-  return (int)std::ceil(context()->stringInterfaceWidth(m_text) * scale
-                      - context()->stringInterfaceWidth(m_text.substr(m_cursorOffset, m_text.size())));
+    return (int)std::ceil(context()->stringInterfaceWidth(m_text) * scale - context()->stringInterfaceWidth(m_text.substr(m_cursorOffset, m_text.size())));
   }
 }
 
@@ -440,7 +437,7 @@ bool TextBoxWidget::modText(String const& text) {
 bool TextBoxWidget::newTextValid(String const& text) const {
   // FezzedOne: libc++ at least throws an actual exception whenever a regex error is encountered, so we can at least gracefully deal with it.
   bool skipRegex = false;
-  if (m_regex == ".*")
+  if (m_regex == ".*" || m_regex == "[\\s\\S]*" || m_regex == "[\\S\\s]*")
     skipRegex = true;
   if (!skipRegex) {
     bool matchedRegex = true;
@@ -461,4 +458,4 @@ bool TextBoxWidget::newTextValid(String const& text) const {
   return true;
 }
 
-}
+} // namespace Star

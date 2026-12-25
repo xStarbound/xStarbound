@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
-set(XSB_VERSION 5.1)
-set(XSB_ASSET_VERSION 5.1)
+set(XSB_VERSION 5.1.0.2)
+set(XSB_ASSET_VERSION 5.1.0.2)
 set(XSB_NETWORK_VERSION 5.1)
 
 set(CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
@@ -663,6 +663,7 @@ find_package(Freetype REQUIRED)
 find_package(Ogg CONFIG QUIET)
 find_package(Vorbis CONFIG QUIET)
 find_package(Opus CONFIG QUIET)
+# find_package(re2 CONFIG REQUIRED)
 if(NOT TARGET Ogg::ogg)
     find_package(Ogg MODULE REQUIRED)
 endif()
@@ -697,6 +698,7 @@ if(STAR_CROSS_COMPILE AND NOT (STAR_COMPILER STREQUAL "msvc" OR STAR_COMPILER ST
             PNG::PNG
             ZLIB::ZLIB
             "bcrypt"
+            # $<IF:$<TARGET_EXISTS:re2::re2>,re2::re2,re2>
     )
 else()
 
@@ -708,6 +710,7 @@ else()
             PNG::PNG
             ZLIB::ZLIB
             Opus::opus
+            # $<IF:$<TARGET_EXISTS:re2::re2>,re2::re2,re2>
     )
 endif()
 

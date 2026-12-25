@@ -213,7 +213,7 @@ void GraphicsMenu::syncGui() {
   fetchChild<ButtonWidget>("monochromeCheckbox")->setChecked(m_localChanges.get("monochromeLighting").toBool());
   fetchChild<ButtonWidget>("headRotationCheckbox")->setChecked(m_localChanges.get("playerHeadRotation").optBool().value(true));
   if (auto ptCheckbox = findChild<ButtonWidget>("pathTracedLightingCheckbox"))
-    ptCheckbox->setChecked(m_localChanges.get("pathTracedLighting").optBool().value(true));
+    ptCheckbox->setChecked(m_localChanges.get("pathTracedLighting").optBool().value(false));
 }
 
 void GraphicsMenu::displayShaders() {

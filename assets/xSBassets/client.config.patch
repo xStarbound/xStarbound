@@ -324,6 +324,12 @@
           "type" : "checkbox",
           "default" : 1,
           "effects" : ["bg_depth_h", "bg_depth", "pt_edge_h", "pt_edge_v"]
+        },
+        "zToggle08Caustics" : {
+          "label" : "^yellow;[Feat]^reset; Caustics",
+          "type" : "checkbox",
+          "default" : 1,
+          "effects" : ["pt_post"]
         }
       }
     }
