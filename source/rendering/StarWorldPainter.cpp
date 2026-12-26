@@ -56,6 +56,33 @@ WorldCamera& WorldPainter::camera() {
   return m_camera;
 }
 
+unsigned WorldPainter::backgroundCacheMarginTiles() const {
+  return m_tilePainter ? m_tilePainter->backgroundCacheMarginTiles(m_camera) : 0;
+}
+
+bool WorldPainter::stockWorldShader() {
+  if (!m_stockWorldShader) {
+    // The background cache lights its contents with its own copy of the world shader, so a mod that
+    // replaces or patches that shader would not show on the background.
+    String stockSource = m_assets->assetSource("/rendering/effects/world_tile_cache.config");
+    m_stockWorldShader = true;
+    for (String const path : {"/rendering/effects/world.config", "/rendering/effects/world.vert", "/rendering/effects/world.frag"}) {
+      if (m_assets->assetSource(path) != stockSource || !m_assets->assetPatchSources(path).empty()) {
+        Logger::info("Background tile cache: off, a mod changes '{}'", path);
+        m_stockWorldShader = false;
+        break;
+      }
+    }
+  }
+  return *m_stockWorldShader;
+}
+
+void WorldPainter::invalidateBackgroundCache() {
+  m_stockWorldShader.reset();
+  if (m_tilePainter)
+    m_tilePainter->invalidateBackgroundCache();
+}
+
 void WorldPainter::update(float dt) {
   m_environmentPainter->update(dt);
 }
@@ -169,7 +196,26 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
   auto configuration = Root::singleton().configuration();
   bool fancyLighting = configuration->get("pathTracedLighting").optBool().value(false);
   bool monochromeLighting = configuration->get("monochromeLighting").optBool().value(false);
+
+  // Large soft particle images (weather dust, fog, glows) cover the screen many times and cost a lot of
+  // fill rate. Draw them into a smaller buffer and blend it over the world in one pass per layer.
+  // Quarter resolution is the default: at a sixteenth of the area the fill cost is minimal and the
+  // soft images still look the same. Set softParticlesDiv to 2 to use half resolution instead.
+  m_softParticlesAllowed = configuration->get("softParticles").optBool().value(true) && !fancyLighting;
+  m_softParticleDiv = configuration->get("softParticlesDiv").optInt().value(4) == 2 ? 2 : 4;
+  m_softParticleMinScreens = configuration->get("softParticlesMinScreens").optFloat().value(0.5f);
+  m_softParticleMinPixels = configuration->get("softParticlesMinPixels").optFloat().value(24.0f);
+  if (m_drawablePainter)
+    m_drawablePainter->setSoftImageCriteria(configuration->get("softParticlesSharpThreshold").optInt().value(64),
+        configuration->get("softParticlesMaxHardPercent").optFloat().value(3.0f));
+
+  // Only xShade needs the 16-bit float world buffer. Classic lighting looks the same on an 8-bit one,
+  // and that halves the bandwidth spent on blending the many full-screen background layers.
+  // Set "hdrWorldBuffer" to true or false in the config to override this.
+  m_renderer->setFrameBufferHdr("world", configuration->get("hdrWorldBuffer").optBool().value(fancyLighting));
+
   bool isFullbright = renderData.isFullbright || m_fullbrightOverride;
+  m_currentFullbright = isFullbright;
 
   // Sync built-in world-space uniforms and world data textures for all shaders
   RectF worldScreen = m_camera.worldScreenRect();
@@ -272,11 +318,40 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
     m_renderer->setGlobalEffectParameter("staticCacheDirty", false);
   }
 
-  // Run GPU world-space lighting stage (e.g. path-traced spectral GI) before drawing world geometry
   if (stageCallback && !isFullbright && sd.valid)
     stageCallback(RenderStage::Lighting);
 
+  // Opaque background walls in cells where the classic light map is zero always draw black. When nothing
+  // else changes that black (colour adjustments, tile light preview, xShade), they can be replaced by
+  // opaque black cells instead of drawing the wall quads, and parallax behind them can be skipped.
+  bool colourAdjusted = shaderParameters[0][0] != 0.0f || shaderParameters[0][1] != 0.0f || shaderParameters[0][2] != 0.0f
+      || shaderParameters[2][0] != 0.0f;
+  bool darkTrimAllowed = configuration->get("darkTrim").optBool().value(true) && !fancyLighting && !isFullbright && !colourAdjusted
+      && m_assets->json("/rendering.config:lightMapMultiplier").toFloat() > 0.0f
+      && renderData.tileLightMap.width() <= 1
+      && renderData.lightMap.pixelFormat() == PixelFormat::RGB24 && !renderData.lightMap.empty();
+
+  m_environmentPainter->setDebrisSharpThreshold(configuration->get("debrisSharpThreshold").optInt().value(64));
+  m_environmentPainter->setParallaxTrim(configuration->get("parallaxTrim").optBool().value(true));
+  m_tilePainter->setOpaqueSplit(configuration->get("tileOpaqueSplit").optBool().value(true));
+  m_tilePainter->setTileTrim(configuration->get("tileTrim").optBool().value(true));
+  m_tilePainter->setDarkTrim(configuration->get("darkTrim").optBool().value(true));
+  m_tilePainter->setBackgroundCache(configuration->get("tileBackgroundCache").optBool().value(true) && !fancyLighting
+      && !isFullbright && !colourAdjusted && m_assets->json("/rendering.config:lightMapMultiplier").toFloat() > 0.0f
+      && m_assets->assetExists("/rendering/effects/world_tile_cache.config") && stockWorldShader());
+  m_environmentPainter->setOrbiterClip(configuration->get("orbiterClip").optBool().value(true));
+
   m_tilePainter->setup(m_camera, renderData, m_tileRenderDirectives);
+  m_environmentPainter->clearParallaxPlan();
+
+  // Tiles are drawn on top of everything drawn in this section. Find the screen areas not covered by an
+  // opaque tile (or a dark background wall cell) so hidden environment and parallax pixels are skipped.
+  bool fullTileCover = false;
+  List<RectI> parallaxVisible;
+  bool parallaxTileOcclusion = false;
+  if (configuration->get("parallaxTrim").optBool().value(true))
+    parallaxTileOcclusion = m_tilePainter->parallaxVisibleRects(m_camera, parallaxVisible, &fullTileCover,
+        darkTrimAllowed ? &renderData : nullptr);
 
   // Stars, Debris Fields, Sky, and Orbiters
 
@@ -328,18 +403,72 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
     m_renderer->setGlobalEffectParameter("moonVisible", moonVisible);
   }
 
-  if (el.stars)
-    m_environmentPainter->renderStars(starAndDebrisRatio, screenSizeF, renderData.skyRenderData);
-  if (el.debrisFields)
-    m_environmentPainter->renderDebrisFields(starAndDebrisRatio, screenSizeF, renderData.skyRenderData);
-  if (el.backOrbiters)
-    m_environmentPainter->renderBackOrbiters(orbiterAndPlanetRatio, screenSizeF, renderData.skyRenderData);
-  if (el.planetHorizon)
-    m_environmentPainter->renderPlanetHorizon(orbiterAndPlanetRatio, screenSizeF, renderData.skyRenderData);
-  if (el.sky)
-    m_environmentPainter->renderSky(screenSizeF, renderData.skyRenderData);
-  if (el.frontOrbiters)
-    m_environmentPainter->renderFrontOrbiters(orbiterAndPlanetRatio, screenSizeF, renderData.skyRenderData);
+  // Plan the parallax layers first: the screen areas covered by an opaque parallax pixel hide everything
+  // drawn before it (sky, orbiters and rays), so those are only drawn where they stay visible.
+  if (el.parallax) {
+    auto parallaxDelta = m_camera.worldGeometry().diff(m_camera.centerWorldPosition(), m_previousCameraCenter);
+    if (parallaxDelta.magnitude() > 10)
+      m_parallaxWorldPosition = m_camera.centerWorldPosition();
+    else
+      m_parallaxWorldPosition += parallaxDelta;
+    m_parallaxWorldPosition[1] = m_camera.centerWorldPosition()[1];
+  }
+  m_previousCameraCenter = m_camera.centerWorldPosition();
+
+  bool parallaxPlanned = el.parallax && !renderData.parallaxLayers.empty() && !fullTileCover;
+  if (parallaxPlanned)
+    m_environmentPainter->planParallaxLayers(m_parallaxWorldPosition, m_camera, renderData.parallaxLayers, renderData.skyRenderData,
+        parallaxTileOcclusion ? &parallaxVisible : nullptr);
+
+  // Screen areas where the sky can still be seen: not under an opaque tile and not under an opaque parallax pixel.
+  List<RectI> skyVisible;
+  bool skyRectsActive = parallaxTileOcclusion;
+  bool skyHidden = false;
+  if (parallaxPlanned && m_skyOcclusionAllowed && !fancyLighting && !m_environmentPainter->parallaxOpaqueRects().empty() && configuration->get("skyParallaxOcclusion").optBool().value(true)) {
+    Vec2U camScreen = m_camera.screenSize();
+    List<RectI> pieces;
+    if (parallaxTileOcclusion)
+      pieces = parallaxVisible;
+    else
+      pieces.append(RectI(0, 0, (int)camScreen[0], (int)camScreen[1]));
+
+    constexpr size_t MaxSkyPieces = 512;
+    bool ok = true;
+    List<RectI> visible = m_environmentPainter->visibleRectsOutsideOpaqueParallax(
+        pieces, (int)camScreen[0], (int)camScreen[1], MaxSkyPieces, ok);
+    if (ok) {
+      if (visible.empty()) {
+        skyHidden = true;
+      } else {
+        skyVisible = std::move(visible);
+        skyRectsActive = true;
+      }
+    }
+  }
+  List<RectI> const* skyRects = nullptr;
+  if (skyRectsActive)
+    skyRects = skyVisible.empty() ? &parallaxVisible : &skyVisible;
+
+  if (!fullTileCover && !skyHidden) {
+    if (el.stars) {
+      m_environmentPainter->renderStars(starAndDebrisRatio, screenSizeF, renderData.skyRenderData, skyRects);
+    }
+    if (el.debrisFields) {
+      m_environmentPainter->renderDebrisFields(starAndDebrisRatio, screenSizeF, renderData.skyRenderData);
+    }
+    if (el.backOrbiters) {
+      m_environmentPainter->renderBackOrbiters(orbiterAndPlanetRatio, screenSizeF, renderData.skyRenderData, skyRects);
+    }
+    if (el.planetHorizon) {
+      m_environmentPainter->renderPlanetHorizon(orbiterAndPlanetRatio, screenSizeF, renderData.skyRenderData);
+    }
+    if (el.sky) {
+      m_environmentPainter->renderSky(screenSizeF, renderData.skyRenderData, skyRects);
+    }
+    if (el.frontOrbiters) {
+      m_environmentPainter->renderFrontOrbiters(orbiterAndPlanetRatio, screenSizeF, renderData.skyRenderData, skyRects);
+    }
+  }
 
   m_renderer->flush();
 
@@ -364,33 +493,41 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
   if (isFullbright) {
     m_renderer->setEffectTexture("lightMap", Image::filled(Vec2U(1, 1), {255, 255, 255, 255}, PixelFormat::RGB24));
     m_renderer->setEffectTexture("tileLightMap", Image::filled(Vec2U(1, 1), {0, 0, 0, 0}, PixelFormat::RGBA32));
+    m_renderer->setEffectParameter("hasTileLightMap", false);
+    m_renderer->setEffectParameter("lightMapEnabled", false);
     m_renderer->setEffectParameter("lightMapMultiplier", 1.0f);
   } else {
+    m_renderer->setEffectParameter("lightMapEnabled", true);
     if (!fancyLighting) {
       adjustLighting(renderData, lightMultiplier);
       m_renderer->setEffectTexture("lightMap", renderData.lightMap);
       m_renderer->setEffectTexture("tileLightMap", renderData.tileLightMap);
+      m_renderer->setEffectParameter("hasTileLightMap", renderData.tileLightMap.size()[0] > 1);
     }
     m_renderer->setEffectParameter("lightMapMultiplier", m_assets->json("/rendering.config:lightMapMultiplier").toFloat());
     m_renderer->setEffectParameter("lightMapScale", Vec2F::filled(TilePixels * m_camera.pixelRatio()));
     m_renderer->setEffectParameter("lightMapOffset", m_camera.worldToScreen(Vec2F(renderData.lightMinPosition)));
   }
 
+  WorldRenderData const* darkTileSource = darkTrimAllowed ? &renderData : nullptr;
+
   // Parallax layers
   m_renderer->setGlobalEffectParameter("renderLayer", 1);
 
-  if (el.parallax) {
-    auto parallaxDelta = m_camera.worldGeometry().diff(m_camera.centerWorldPosition(), m_previousCameraCenter);
-    if (parallaxDelta.magnitude() > 10)
-      m_parallaxWorldPosition = m_camera.centerWorldPosition();
-    else
-      m_parallaxWorldPosition += parallaxDelta;
-    m_parallaxWorldPosition[1] = m_camera.centerWorldPosition()[1];
-  }
-  m_previousCameraCenter = m_camera.centerWorldPosition();
-
-  if (el.parallax && !renderData.parallaxLayers.empty())
-    m_environmentPainter->renderParallaxLayers(m_parallaxWorldPosition, m_camera, renderData.parallaxLayers, renderData.skyRenderData);
+  // Debris is drawn at reduced resolution when zoomed in. The view ratio already scales with the screen
+  // size, so the eighth-resolution level is enabled by default from a view ratio of 1.0 and works the
+  // same at every resolution; quarter covers lower ratios. Set debrisEighthRes to false to stop at
+  // quarter resolution, or raise the MinRatio keys to require more zoom. Not used with xShade, which
+  // has its own pipeline.
+  m_environmentPainter->setDebrisHalfRes(!fancyLighting && configuration->get("debrisHalfRes").optBool().value(true),
+      configuration->get("debrisHalfResMinRatio").optFloat().value(1.0f),
+      configuration->get("debrisQuarterRes").optBool().value(true),
+      configuration->get("debrisQuarterResMinRatio").optFloat().value(1.0f),
+      configuration->get("debrisEighthRes").optBool().value(true),
+      configuration->get("debrisEighthResMinRatio").optFloat().value(1.0f));
+  if (parallaxPlanned)
+    m_environmentPainter->renderParallaxLayers(m_parallaxWorldPosition, m_camera, renderData.parallaxLayers, renderData.skyRenderData,
+        parallaxTileOcclusion ? &parallaxVisible : nullptr);
 
   m_renderer->flush();
   if (stageCallback)
@@ -427,7 +564,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
   renderEntitiesUntil(RenderLayerBackgroundTile);
   m_renderer->setGlobalEffectParameter("renderLayer", 3);
   m_renderer->setGlobalEffectParameter("tileRenderLayer", 1);
-  if (el.backgroundTiles) m_tilePainter->renderBackground(m_camera);
+  if (el.backgroundTiles) m_tilePainter->renderBackground(m_camera, darkTileSource);
   m_renderer->setGlobalEffectParameter("tileRenderLayer", 0);
   if (stageCallback)
     stageCallback(RenderStage::PostBackground);
@@ -470,6 +607,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
   if (dimLevel != 0)
     m_renderer->render(renderFlatRect(RectF::withSize({}, Vec2F(m_camera.screenSize())), Vec4B(renderData.dimColor, dimLevel), 0.0f));
 
+
   m_previousShaderCameraPos = cameraPos;
   m_prevWorldScreenSize = worldScreenSize;
   if (sd.valid)
@@ -495,6 +633,92 @@ void WorldPainter::renderParticles(WorldRenderData& renderData, Particle::Layer 
   if (!renderData.particles)
     return;
 
+  Vec2F const screenSizeF = Vec2F(m_camera.screenSize());
+  double const screenArea = (double)screenSizeF[0] * (double)screenSizeF[1];
+
+  // A soft particle pass needs the world effect, whose state (light map, colour adjustments) is copied
+  // into the reduced-resolution variant just before drawing.
+  bool const canBuffer = m_softParticlesAllowed && m_softParticleDiv > 1;
+  String softEffect = m_softParticleDiv == 4 ? "world_particles_quarter" : "world_particles_half";
+  String compositeEffect = m_softParticleDiv == 4 ? "particles_quarter_composite" : "particles_half_composite";
+  String softFrameBuffer = m_softParticleDiv == 4 ? "particlesQuarter" : "particlesHalf";
+
+  // Every particle of the layer is collected first so all soft ones can share a single
+  // reduced-resolution pass, no matter how soft and sharp particles are interleaved in the list.
+  struct ParticleItem {
+    Drawable drawable;
+    RenderQuad quad;
+    String text;
+    Vec2F textPosition;
+    Color textColor;
+    int textSize = 0;
+    double area = 0.0;
+    bool isQuad = false;
+    bool isText = false;
+    bool soft = false;
+  };
+  List<ParticleItem> items;
+  double softArea = 0.0;
+  size_t firstSoft = NPos;
+
+  auto beginSoftPass = [&]() -> bool {
+    if (!canBuffer || m_renderer->currentEffectName() != "world")
+      return false;
+    if (!m_renderer->copyEffectState("world", softEffect))
+      return false;
+    if (!m_renderer->clearFrameBuffer(softFrameBuffer))
+      return false;
+    if (!m_renderer->switchEffectConfig(softEffect))
+      return false;
+    if (!m_currentFullbright) {
+      // The reduced buffer has the screen size divided by the buffer scale, so the light map
+      // coordinates need the same scale to sample the same light.
+      float div = (float)m_softParticleDiv;
+      float lightScale = TilePixels * m_camera.pixelRatio();
+      Vec2F lightOffset = m_camera.worldToScreen(Vec2F(renderData.lightMinPosition));
+      m_renderer->setEffectParameter("lightMapScale", Vec2F(lightScale / div, lightScale / div));
+      m_renderer->setEffectParameter("lightMapOffset", Vec2F(lightOffset[0] / div, lightOffset[1] / div));
+    }
+    return true;
+  };
+
+  auto endSoftPass = [&]() {
+    m_renderer->flush();
+    if (m_renderer->switchEffectConfig(compositeEffect)) {
+      RenderQuad quad(
+          TexturePtr{},
+          RenderVertex{Vec2F(-1.0f, -1.0f), Vec2F(0.0f, 0.0f), Vec4B::filled(255), 0.0f},
+          RenderVertex{Vec2F(1.0f, -1.0f), Vec2F(1.0f, 0.0f), Vec4B::filled(255), 0.0f},
+          RenderVertex{Vec2F(1.0f, 1.0f), Vec2F(1.0f, 1.0f), Vec4B::filled(255), 0.0f},
+          RenderVertex{Vec2F(-1.0f, 1.0f), Vec2F(0.0f, 1.0f), Vec4B::filled(255), 0.0f});
+      m_renderer->render(quad);
+      m_renderer->flush();
+    }
+    m_renderer->switchEffectConfig("world");
+  };
+
+  auto drawItem = [&](ParticleItem& item, float scale) {
+    if (item.isText) {
+      if (item.textSize > 0) {
+        m_textPainter->setFontSize(item.textSize);
+        m_textPainter->setFontColor(item.textColor.toRgba());
+        m_textPainter->setProcessingDirectives("");
+        m_textPainter->setFont("");
+        m_textPainter->renderText(item.text, {item.textPosition, HorizontalAnchor::HMidAnchor, VerticalAnchor::VMidAnchor});
+      }
+    } else if (item.isQuad) {
+      if (scale != 1.0f) {
+        item.quad.a.screenCoordinate *= scale;
+        item.quad.b.screenCoordinate *= scale;
+        item.quad.c.screenCoordinate *= scale;
+        item.quad.d.screenCoordinate *= scale;
+      }
+      m_renderer->immediatePrimitives().emplace_back(std::in_place_type_t<RenderQuad>(), std::move(item.quad));
+    } else {
+      drawDrawable(std::move(item.drawable), Directives(), scale);
+    }
+  };
+
   for (Particle const& particle : *renderData.particles) {
     if (layer != particle.layer)
       continue;
@@ -507,10 +731,24 @@ void WorldPainter::renderParticles(WorldRenderData& renderData, Particle::Layer 
     Vec2F size = Vec2F::filled(particle.size * m_camera.pixelRatio());
 
     if (particle.type == Particle::Type::Ember) {
-      m_renderer->immediatePrimitives().emplace_back(std::in_place_type_t<RenderQuad>(),
-          RectF(position - size / 2, position + size / 2),
+      double sidePx = (double)size[0];
+      double areaPx = sidePx * sidePx;
+      RenderQuad quad(RectF(position - size / 2, position + size / 2),
           particle.color.toRgba(),
           particle.fullbright ? 0.0f : 1.0f);
+      // Large flat colour quads (weather dust, snow, fog) cover the screen many times, so they go
+      // into the same reduced-resolution buffer as soft images.
+      ParticleItem item;
+      item.isQuad = true;
+      item.quad = std::move(quad);
+      if (canBuffer && sidePx >= (double)m_softParticleMinPixels) {
+        item.soft = true;
+        item.area = areaPx;
+        if (firstSoft == NPos)
+          firstSoft = items.size();
+        softArea += areaPx;
+      }
+      items.append(std::move(item));
 
     } else if (particle.type == Particle::Type::Streak) {
       // Draw a rotated quad streaking in the direction the particle is coming from.
@@ -518,14 +756,25 @@ void WorldPainter::renderParticles(WorldRenderData& renderData, Particle::Layer 
       Vec2F dir = particle.velocity.normalized();
       Vec2F sideHalf = dir.rot90() * m_camera.pixelRatio() * particle.size / 2;
       float length = particle.length * m_camera.pixelRatio();
-      Vec4B color = particle.color.toRgba();
-      float lightMapMultiplier = particle.fullbright ? 0.0f : 1.0f;
-      m_renderer->immediatePrimitives().emplace_back(std::in_place_type_t<RenderQuad>(),
-          position - sideHalf,
+      double widthPx = (double)particle.size * (double)m_camera.pixelRatio();
+      double areaPx = widthPx * std::abs((double)length);
+      RenderQuad quad(position - sideHalf,
           position + sideHalf,
           position - dir * length + sideHalf,
           position - dir * length - sideHalf,
-          color, lightMapMultiplier);
+          particle.color.toRgba(),
+          particle.fullbright ? 0.0f : 1.0f);
+      ParticleItem item;
+      item.isQuad = true;
+      item.quad = std::move(quad);
+      if (canBuffer && widthPx >= (double)(2 * m_softParticleDiv) && std::abs((double)length) >= (double)m_softParticleMinPixels) {
+        item.soft = true;
+        item.area = areaPx;
+        if (firstSoft == NPos)
+          firstSoft = items.size();
+        softArea += areaPx;
+      }
+      items.append(std::move(item));
 
     } else if (particle.type == Particle::Type::Textured || particle.type == Particle::Type::Animated) {
       Drawable drawable;
@@ -545,21 +794,77 @@ void WorldPainter::renderParticles(WorldRenderData& renderData, Particle::Layer 
       drawable.rotate(particle.rotation);
       drawable.scale(particle.size);
       drawable.translate(particle.position);
-      drawDrawable(std::move(drawable));
+
+      bool soft = false;
+      double screenAreaPx = 0.0;
+      if (drawable.isImage() && canBuffer) {
+        AssetPath const& imagePath = drawable.imagePart().image;
+        ImageSoftness info = m_drawablePainter->imageSoftness(imagePath);
+        if (info.valid) {
+          auto const& transformation = drawable.imagePart().transformation;
+          Vec2F origin = transformation.transformVec2(Vec2F(0, 0));
+          Vec2F axisX = transformation.transformVec2(Vec2F(info.size[0], 0)) - origin;
+          Vec2F axisY = transformation.transformVec2(Vec2F(0, info.size[1])) - origin;
+          float zoom = m_camera.pixelRatio() * TilePixels;
+          double width = axisX.magnitude() * zoom;
+          double height = axisY.magnitude() * zoom;
+          screenAreaPx = width * height;
+          if (canBuffer && info.soft && std::min(width, height) >= (double)m_softParticleMinPixels)
+            soft = true;
+        }
+      }
+
+      ParticleItem item;
+      item.drawable = std::move(drawable);
+      if (soft) {
+        item.soft = true;
+        item.area = screenAreaPx;
+        if (firstSoft == NPos)
+          firstSoft = items.size();
+        softArea += screenAreaPx;
+      }
+      items.append(std::move(item));
 
     } else if (particle.type == Particle::Type::Text) {
-      Vec2F position = m_camera.worldToScreen(particle.position);
-      int size = min(128.0f, round((float)textParticleFontSize * m_camera.pixelRatio() * particle.size));
-      if (size > 0) {
-        m_textPainter->setFontSize(size);
-        m_textPainter->setFontColor(particle.color.toRgba());
-        m_textPainter->setProcessingDirectives("");
-        m_textPainter->setFont("");
-        m_textPainter->renderText(particle.string, {position, HorizontalAnchor::HMidAnchor, VerticalAnchor::VMidAnchor});
-      }
+      ParticleItem item;
+      item.isText = true;
+      item.text = particle.string;
+      item.textPosition = position;
+      item.textColor = particle.color;
+      item.textSize = min(128.0f, round((float)textParticleFontSize * m_camera.pixelRatio() * particle.size));
+      items.append(std::move(item));
     }
   }
 
+  // Items before the first soft one are drawn in place. Then all soft items go into one
+  // reduced-resolution pass and are blended over the world with a single composite. Sharp items
+  // that came after the first soft one are drawn after the composite, so they keep full
+  // resolution. If the pass cannot start, everything after the prefix is drawn at full resolution.
+  bool const wantSoft = canBuffer && firstSoft != NPos
+      && softArea >= (double)m_softParticleMinScreens * screenArea;
+  bool buffered = false;
+  if (wantSoft) {
+    for (size_t i = 0; i < firstSoft; ++i)
+      drawItem(items[i], 1.0f);
+    if (beginSoftPass()) {
+      float scale = 1.0f / (float)m_softParticleDiv;
+      for (auto& item : items) {
+        if (!item.soft)
+          continue;
+        drawItem(item, scale);
+      }
+      endSoftPass();
+      buffered = true;
+    }
+  }
+  if (buffered) {
+    for (size_t i = firstSoft; i < items.size(); ++i)
+      if (!items[i].soft)
+        drawItem(items[i], 1.0f);
+  } else {
+    for (size_t i = (wantSoft ? firstSoft : 0); i < items.size(); ++i)
+      drawItem(items[i], 1.0f);
+  }
   m_renderer->flush();
 }
 
@@ -647,7 +952,7 @@ void WorldPainter::drawEntityLayer(List<Drawable> drawables, EntityHighlightEffe
   }
 }
 
-void WorldPainter::drawDrawable(Drawable drawable, Directives const& renderDirectives) {
+void WorldPainter::drawDrawable(Drawable drawable, Directives const& renderDirectives, float screenScale) {
   drawable.position = m_camera.worldToScreen(drawable.position);
   drawable.scale(m_camera.pixelRatio() * TilePixels, drawable.position);
 
@@ -660,7 +965,7 @@ void WorldPainter::drawDrawable(Drawable drawable, Directives const& renderDirec
   // if it's not on screen, there's a random chance to pre-load
   // pre-load is not done on every tick because it's expensive to look up images with long paths
   if (RectF::withSize(Vec2F(), Vec2F(m_camera.screenSize())).intersects(drawable.boundBox(false)))
-    m_drawablePainter->drawDrawable(drawable);
+    m_drawablePainter->drawDrawable(drawable, screenScale, RectF::withSize(Vec2F(), Vec2F(m_camera.screenSize())));
   else if (drawable.isImage() && Random::randf() < m_preloadTextureChance) {
     // FezzedOne: Exception handling required here.
     try {
