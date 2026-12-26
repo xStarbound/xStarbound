@@ -391,7 +391,7 @@ The following OpenStarbound mods require xSBCompat to bypass unnecessary OpenSta
 - [Beta Hotbar!](https://steamcommunity.com/sharedfiles/filedetails/?id=3472065640).
 - [Cheap as Dirt](https://steamcommunity.com/sharedfiles/filedetails/?id=3302756487).
 - [Hunger Fighting Chairs](https://steamcommunity.com/sharedfiles/filedetails/?id=3546473893).
-- [Is this Printable?](https://steamcommunity.com/sharedfiles/filedetails/?id=3507216031)
+- [Is this Printable (Or Craftable)?](https://steamcommunity.com/sharedfiles/filedetails/?id=3507216031).
 - [Limited Lives](https://steamcommunity.com/sharedfiles/filedetails/?id=3222951645).
 - [Ship Pet Swapper](https://steamcommunity.com/sharedfiles/filedetails/?id=3474107812).
 - [Show Item Names!](https://steamcommunity.com/sharedfiles/filedetails/?id=2283501469).
