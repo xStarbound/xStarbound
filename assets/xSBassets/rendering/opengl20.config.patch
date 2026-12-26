@@ -1,5 +1,57 @@
 {
   "frameBuffers" : {
+    "debris" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 2,
+      "format" : "RGBA8",
+      "clearColor" : [0.0, 0.0, 0.0, 0.0],
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "debrisQuarter" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 4,
+      "format" : "RGBA8",
+      "clearColor" : [0.0, 0.0, 0.0, 0.0],
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "debrisEighth" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 8,
+      "format" : "RGBA8",
+      "clearColor" : [0.0, 0.0, 0.0, 0.0],
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "tileCache" : {
+      "sizeMode" : "screen",
+      // Extra pixels on every side, so the camera can move without redrawing. See TilePainter.
+      "sizeMargin" : 128,
+      "format" : "RGBA8",
+      "clear" : false,
+      "clearColor" : [0.0, 0.0, 0.0, 0.0],
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "nearest"
+    },
+    "particlesHalf" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 2,
+      "format" : "RGBA8",
+      "clear" : false,
+      "clearColor" : [0.0, 0.0, 0.0, 0.0],
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
+    "particlesQuarter" : {
+      "sizeMode" : "screen",
+      "sizeDiv" : 4,
+      "format" : "RGBA8",
+      "clear" : false,
+      "clearColor" : [0.0, 0.0, 0.0, 0.0],
+      "textureAddressing" : "clamp",
+      "textureFiltering" : "linear"
+    },
     "world" : {
       "format" : "RGBA16F",
       "double" : true,

@@ -501,11 +501,26 @@ void ClientApplication::render() {
 
   } else if (m_state > MainAppState::Title) {
     WorldClientPtr worldClient = m_universeClient->worldClient();
-    if (worldClient) {
+    // A cinematic (the warp transition, for example) that already covers the whole screen opaquely
+    // hides the world and any post-processing behind it, so do not draw them at all.
+    bool worldHiddenByCinematic = worldClient && m_cinematicOverlay->coversScreenOpaque()
+        && config->get("cinematicSkipsWorld").optBool().value(true);
+    if (worldHiddenByCinematic) {
+      // Leave the renderer in the same state as a direct-to-screen world frame: the world effect
+      // marks the world buffer as shown so the interface effect does not copy anything over.
+      renderer->setWorldDirectToScreen(true);
+      renderer->switchEffectConfig("world");
+    } else if (worldClient) {
       auto totalStart = Time::monotonicMicroseconds();
+      // Without an active post-process layer nothing reads the world frame buffer, so draw the world
+      // straight to the screen and skip the full-screen copy back.
+      renderer->setWorldDirectToScreen(!hasActivePostProcessLayers());
+      // Shaders that run after the sky read the pixels it drew, so the sky is only skipped where it is hidden
+      // when no such shader is active.
+      m_worldPainter->setSkyOcclusion(!hasActivePostProcessLayers(RenderStage::PreWorld));
       renderer->switchEffectConfig("world");
       auto clientStart = totalStart;
-      worldClient->render(m_renderData, TilePainter::BorderTileSize);
+      worldClient->render(m_renderData, TilePainter::BorderTileSize + m_worldPainter->backgroundCacheMarginTiles());
       LogMap::set("client_render_world_client", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - clientStart));
 
       auto paintStart = Time::monotonicMicroseconds();
@@ -586,6 +601,28 @@ String ClientApplication::preprocessShaderSource(AssetsConstPtr const& assets, S
   }
 
   return result;
+}
+
+bool ClientApplication::hasActivePostProcessLayers(Maybe<RenderStage> stage) {
+  auto config = m_root->configuration();
+  for (auto& layer : m_postProcessLayers) {
+    if (layer.passes == 0)
+      continue;
+    if (stage && layer.stage != *stage)
+      continue;
+    if (layer.group) {
+      bool groupEnabled = layer.group->configKey
+                              ? config->get(*layer.group->configKey).optBool().value(layer.group->enabled)
+                              : layer.group->enabled;
+      if (!groupEnabled)
+        continue;
+    }
+    if (layer.configFlag && !config->get(*layer.configFlag).optBool().value(true))
+      continue;
+    // A layer whose runtime condition is false is skipped by runRenderStage; assume it can run otherwise.
+    return true;
+  }
+  return false;
 }
 
 void ClientApplication::runRenderStage(RenderStage stage) {
@@ -763,8 +800,21 @@ void ClientApplication::renderReload() {
     }
   }
   renderer->loadConfig(rendererConfig);
+  if (m_worldPainter)
+    m_worldPainter->invalidateBackgroundCache();
 
   loadEffectConfig("world");
+  // Used to draw the space debris and large soft particles at reduced resolution. If these fail to
+  // load, the debris and particles simply fall back to drawing at full resolution.
+  for (auto const& name : {"debris_eighth", "debris_eighth_composite", "debris_quarter", "debris_quarter_composite", "debris", "debris_composite",
+           "world_particles_half", "world_particles_quarter", "particles_half_composite", "particles_quarter_composite", "world_rays",
+           "world_tile_cache", "tile_cache_composite"}) {
+    try {
+      loadEffectConfig(name);
+    } catch (StarException const& e) {
+      Logger::warn("Failed to load effect '{}': {}", name, outputException(e, false));
+    }
+  }
 
   auto config = m_root->configuration();
   if (!config->get(PostProcessGroupsRoot).isType(Json::Type::Object))

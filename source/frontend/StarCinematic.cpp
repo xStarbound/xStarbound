@@ -1,5 +1,6 @@
 #include "StarCinematic.hpp"
 #include "StarAssets.hpp"
+#include "StarDrawablePainter.hpp"
 #include "StarGuiContext.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarPlayer.hpp"
@@ -17,6 +18,26 @@ namespace Star {
 
 const float vWidth = 960.0f;
 const float vHeight = 540.0f;
+
+namespace {
+
+bool pointInsideConvexQuad(Vec2F const& point, Vec2F const quad[4]) {
+  float sign = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    Vec2F const& a = quad[i];
+    Vec2F const& b = quad[(i + 1) % 4];
+    float cross = (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
+    if (std::abs(cross) <= 1e-4f)
+      continue;
+    if (sign == 0.0f)
+      sign = cross;
+    else if ((cross > 0.0f) != (sign > 0.0f))
+      return false;
+  }
+  return sign != 0.0f;
+}
+
+} // namespace
 
 Cinematic::Cinematic() {
   m_completionTime = 0;
@@ -136,6 +157,139 @@ bool Cinematic::completable() const {
   return m_completable;
 }
 
+bool Cinematic::imageOpaque(AssetPath const& path, Vec2U textureSize) {
+  if (auto found = m_opaqueImages.ptr(path))
+    return *found;
+
+  bool opaque = false;
+  if (auto image = Root::singleton().assets()->tryImage(path)) {
+    if (image->size() == textureSize) {
+      opaque = true;
+      if (image->pixelFormat() == PixelFormat::RGBA32 || image->pixelFormat() == PixelFormat::BGRA32) {
+        size_t count = (size_t)image->width() * (size_t)image->height();
+        uint8_t const* data = image->data();
+        for (size_t i = 0; i < count; ++i) {
+          if (data[i * 4 + 3] != 255) {
+            opaque = false;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (m_opaqueImages.size() > 256)
+    m_opaqueImages.clear();
+  m_opaqueImages.set(path, opaque);
+  return opaque;
+}
+
+shared_ptr<List<RectF> const> Cinematic::imageCells(AssetPath const& path, Vec2U textureSize) {
+  if (auto found = m_imageCells.ptr(path))
+    return *found;
+
+  auto cells = drawableImageCells(path, textureSize);
+  if (m_imageCells.size() > 1024)
+    m_imageCells.clear();
+  m_imageCells.set(path, cells);
+  return cells;
+}
+
+bool Cinematic::drawableCoversWindow(Drawable const& drawable, float panelScale, Vec2F const& panelTranslation, Vec2F const& windowSize) {
+  if (!drawable.isImage() || drawable.color.toRgba()[3] != 255)
+    return false;
+
+  auto const& imagePart = drawable.imagePart();
+  auto texture = GuiContext::singleton().assetTextureGroup()->loadTexture(imagePart.image);
+  if (!texture)
+    return false;
+  if (!imageOpaque(imagePart.image, texture->size()))
+    return false;
+
+  // Same screen quad that drawDrawable submits.
+  Vec2F size(texture->size());
+  Vec2F screenTranslation = drawable.position * panelScale + panelTranslation;
+  Vec2F quad[4] = {
+      imagePart.transformation.transformVec2(Vec2F(0.0f, 0.0f)) * panelScale + screenTranslation,
+      imagePart.transformation.transformVec2(Vec2F(size[0], 0.0f)) * panelScale + screenTranslation,
+      imagePart.transformation.transformVec2(Vec2F(size[0], size[1])) * panelScale + screenTranslation,
+      imagePart.transformation.transformVec2(Vec2F(0.0f, size[1])) * panelScale + screenTranslation};
+
+  float area2 = 0.0f;
+  for (int i = 0; i < 4; ++i)
+    area2 += quad[i][0] * quad[(i + 1) % 4][1] - quad[(i + 1) % 4][0] * quad[i][1];
+  if (std::abs(area2) < 1e-3f)
+    return false;
+
+  Vec2F windowCorners[4] = {Vec2F(0.0f, 0.0f), Vec2F(windowSize[0], 0.0f), windowSize, Vec2F(0.0f, windowSize[1])};
+  for (int c = 0; c < 4; ++c)
+    if (!pointInsideConvexQuad(windowCorners[c], quad))
+      return false;
+  return true;
+}
+
+bool Cinematic::coversScreenOpaque() {
+  if (m_completionTime <= 0 || completed())
+    return false;
+
+  float fadeFactor = 1.0f;
+  if (m_backgroundFadeTime > 0) {
+    if (m_timer.time() < m_backgroundFadeTime)
+      fadeFactor = m_timer.time() / m_backgroundFadeTime;
+    else if (m_completionTime - m_timer.time() < m_backgroundFadeTime)
+      fadeFactor = max<float>(0.0f, m_completionTime - m_timer.time()) / m_backgroundFadeTime;
+  }
+
+  // The background colour, when fully opaque, fills the whole window before the panels.
+  if (m_backgroundColor && fadeFactor >= 1.0f && (*m_backgroundColor)[3] == 255)
+    return true;
+
+  // During the fades the panels are not drawn.
+  if (fadeFactor < 1.0f)
+    return false;
+
+  auto& guiContext = GuiContext::singleton();
+  auto renderer = guiContext.renderer();
+  Vec2F windowSize(renderer->screenSize());
+  float drawableScale = std::min(windowSize[0] / vWidth, windowSize[1] / vHeight);
+  Vec2F drawableTranslation = Vec2F(0.5f * (windowSize[0] - vWidth * drawableScale), 0.5f * (windowSize[1] - vHeight * drawableScale));
+
+  updateCamera(m_timer.time());
+
+  String playerSpecies;
+  if (m_player)
+    playerSpecies = m_player->species();
+
+  float timecode = currentTimecode();
+
+  for (auto panel : m_panels) {
+    float panelScale = drawableScale;
+    Vec2F panelTranslation = drawableTranslation;
+    if (panel->useCamera) {
+      panelScale *= m_cameraZoom;
+      panelTranslation += m_cameraPan * panelScale;
+    }
+
+    auto values = determinePanelValues(panel, timecode);
+    if (values.alpha < 1.0f)
+      continue;
+    auto frame = toString(((int)values.frame) % panel->animationFrames);
+    auto alphaColor = Color::rgbaf(1.0f, 1.0f, 1.0f, values.alpha);
+
+    for (auto const& d : panel->drawables) {
+      Drawable drawable = Drawable(d.set("image", d.getString("image").replaceTags(StringMap<String>{{"species", playerSpecies}, {"frame", frame}})));
+      drawable.translate(m_offset);
+      drawable.scale(values.zoom);
+      drawable.translate(values.position);
+      drawable.color *= alphaColor;
+      if (drawableCoversWindow(drawable, panelScale, panelTranslation, windowSize))
+        return true;
+    }
+  }
+
+  return false;
+}
+
 void Cinematic::render() {
   ZoneScoped;
 
@@ -211,7 +365,15 @@ void Cinematic::render() {
       drawable.scale(values.zoom);
       drawable.translate(values.position);
       drawable.color *= alphaColor;
-      drawDrawable(std::move(drawable), drawableScale, drawableTranslation);
+      if (drawableCoversWindow(drawable, drawableScale, drawableTranslation, m_windowSize)) {
+        // An opaque image that fills the window hides everything drawn before it, so it can replace
+        // the framebuffer contents instead of blending over them.
+        renderer->setBlendModeOverride(BlendMode::Replace);
+        drawDrawable(std::move(drawable), drawableScale, drawableTranslation);
+        renderer->setBlendModeOverride({});
+      } else {
+        drawDrawable(std::move(drawable), drawableScale, drawableTranslation);
+      }
     }
     if (!panel->avatar.empty() && m_player) {
       for (auto drawable : m_player->portrait(PortraitModeNames.getLeft(panel->avatar))) {
@@ -270,27 +432,34 @@ void Cinematic::drawDrawable(Drawable const& drawable, float drawableScale, Vec2
     if (!texture) return;
     auto size = Vec2F(texture->size());
 
-    RectF imageRect(Vec2F(), size);
-
     Vec2F screenTranslation = drawable.position * drawableScale + drawableTranslation;
-
-    Vec2F lowerLeft =
-        imagePart.transformation.transformVec2(Vec2F(imageRect.xMin(), imageRect.yMin())) * drawableScale + screenTranslation;
-    Vec2F lowerRight =
-        imagePart.transformation.transformVec2(Vec2F(imageRect.xMax(), imageRect.yMin())) * drawableScale + screenTranslation;
-    Vec2F upperRight =
-        imagePart.transformation.transformVec2(Vec2F(imageRect.xMax(), imageRect.yMax())) * drawableScale + screenTranslation;
-    Vec2F upperLeft =
-        imagePart.transformation.transformVec2(Vec2F(imageRect.xMin(), imageRect.yMax())) * drawableScale + screenTranslation;
-
     Vec4B drawableColor = drawable.color.toRgba();
 
-    primitives.emplace_back(std::in_place_type_t<RenderQuad>(), std::move(texture),
-        lowerLeft, Vec2F{0, 0},
-        lowerRight, Vec2F{size[0], 0},
-        upperRight, Vec2F{size[0], size[1]},
-        upperLeft, Vec2F{0, size[1]},
-        drawableColor, 0.0f);
+    auto appendQuad = [&](RectF const& texRect) {
+      Vec2F lowerLeft =
+          imagePart.transformation.transformVec2(Vec2F(texRect.xMin(), texRect.yMin())) * drawableScale + screenTranslation;
+      Vec2F lowerRight =
+          imagePart.transformation.transformVec2(Vec2F(texRect.xMax(), texRect.yMin())) * drawableScale + screenTranslation;
+      Vec2F upperRight =
+          imagePart.transformation.transformVec2(Vec2F(texRect.xMax(), texRect.yMax())) * drawableScale + screenTranslation;
+      Vec2F upperLeft =
+          imagePart.transformation.transformVec2(Vec2F(texRect.xMin(), texRect.yMax())) * drawableScale + screenTranslation;
+
+      primitives.emplace_back(std::in_place_type_t<RenderQuad>(), texture,
+          lowerLeft, Vec2F{texRect.xMin(), texRect.yMin()},
+          lowerRight, Vec2F{texRect.xMax(), texRect.yMin()},
+          upperRight, Vec2F{texRect.xMax(), texRect.yMax()},
+          upperLeft, Vec2F{texRect.xMin(), texRect.yMax()},
+          drawableColor, 0.0f);
+    };
+
+    // Draw only the parts of the image that have something in them (same picture, less fill).
+    if (auto cells = imageCells(imagePart.image, texture->size())) {
+      for (RectF const& cellRect : *cells)
+        appendQuad(cellRect);
+    } else {
+      appendQuad(RectF(Vec2F(), size));
+    }
   } else {
     starAssert(drawable.part.empty());
   }
@@ -542,6 +711,8 @@ void Cinematic::stop() {
   m_activeAudio.clear();
   m_completable = false;
   m_suppressInput = false;
+  m_opaqueImages.clear();
+  m_imageCells.clear();
 }
 
 bool Cinematic::handleInputEvent(InputEvent const& event) {
