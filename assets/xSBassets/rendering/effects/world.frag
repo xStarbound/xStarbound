@@ -12,7 +12,10 @@ uniform bool lightMapEnabled;
 uniform vec2 lightMapSize;
 uniform sampler2D lightMap;
 uniform sampler2D tileLightMap;
+uniform bool hasTileLightMap;
 uniform float lightMapMultiplier;
+// xStarbound: one hardware-bilinear tap instead of a four-tap bicubic lookup for the classic light map.
+uniform bool fastLightMap;
 
 // xStarbound: Custom scriptable shader parameters.
 uniform vec3 param1;
@@ -119,9 +122,14 @@ vec4 bicubicSample(sampler2D tex, vec2 texcoord, vec2 texscale) {
 }
 
 vec3 sampleClassicLightMap(vec2 texcoord, vec2 texscale) {
-  vec4 b = bicubicSample(tileLightMap, texcoord, texscale);
-  vec4 a = bicubicSample(lightMap, texcoord, texscale);
+  vec4 a = fastLightMap ? texture(lightMap, texcoord * texscale) : bicubicSample(lightMap, texcoord, texscale);
 
+  // The tile light map is only filled in by tile placement previews; otherwise it's a 1x1 empty
+  // texture, so skip its extra taps.
+  if (!hasTileLightMap)
+    return a.rgb;
+
+  vec4 b = fastLightMap ? texture(tileLightMap, texcoord * texscale) : bicubicSample(tileLightMap, texcoord, texscale);
   if (b.a <= 0.0)
     return a.rgb;
 
@@ -463,11 +471,13 @@ void main() {
         }
       }
       finalColor.rgb = applyPerPixelNormalShading(texColor, finalColor.rgb, lightRgb, lightSampleUv);
-    } else {
+    } else if (finalColor.r != 0.0 || finalColor.g != 0.0 || finalColor.b != 0.0) {
+      // Pure black stays black under any light map, so skip the light map fetch (alpha-only shadow overlays).
       finalColor.rgb *= sampleClassicLightMap(fragmentLightMapCoordinate, 1.0 / max(lightMapSize, vec2(1.0))) * finalLightMapMultiplier;
     }
   }
-  if (lightMapEnabled)
+  // With all-zero settings the adjustments below return the colour unchanged; skip the math then.
+  if (lightMapEnabled && (param1.r != 0.0 || param1.g != 0.0 || param1.b != 0.0 || param3.x != 0.0))
     finalColor = applyColourAdjustments(finalColor, param1, param3[0], param2);
   outColor = finalColor;
 }
