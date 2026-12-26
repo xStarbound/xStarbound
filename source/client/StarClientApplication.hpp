@@ -62,6 +62,7 @@ private:
   };
 
   String preprocessShaderSource(AssetsConstPtr const& assets, String const& sourcePath, String const& source, JsonObject const& defines, Set<String>& includedPaths) const;
+  bool hasActivePostProcessLayers(Maybe<RenderStage> stage = {});
   void runRenderStage(RenderStage stage);
   void applySavedShaderParameters();
   enum class MainAppState {
