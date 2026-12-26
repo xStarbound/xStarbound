@@ -119,7 +119,8 @@ Run client-side Lua code: ^cyan;/run^reset; (^cyan;"safeScripts"^reset; must be 
 Check client-side config value: ^cyan;/getclientconfig^reset; (run for help)
 Set client-side config value: ^cyan;/setclientconfig^reset; (run for help)
 Enable Terraria-style placement animation: ^cyan;/setclientconfig terrariaPreview true^reset;
-Reconnect or re-enter single-player to see changes. Replace ^cyan;true^reset; with ^cyan;false^reset; to disable the animation.]===]
+Reconnect or re-enter single-player to see changes. Replace ^cyan;true^reset; with ^cyan;false^reset; to disable the animation.
+Cache background tiles to lower GPU usage: ^cyan;/setclientconfig tileBackgroundCache true^reset;]===]
     end
 end
 
