@@ -47,7 +47,10 @@ enum class BlendMode : uint8_t {
   Additive,
   AdditiveRaw,
   Multiply,
-  Replace
+  Replace,
+  // Accumulates premultiplied colour and coverage into a transparent buffer (see PreMultiplied).
+  AlphaAccumulate,
+  PreMultiplied
 };
 extern EnumMap<BlendMode> const BlendModeNames;
 
@@ -170,10 +173,30 @@ public:
   virtual void setEffectTexture(String const& textureName, Image const& image) = 0;
   virtual void setTexture(String const& textureName, Image const& image) = 0;
   virtual void setTileGridSize(Vec2U tileGridSize) = 0;
+
+  // Lets a renderer switch a high precision (16-bit float) frame buffer to an 8-bit one while the
+  // extra precision isn't needed, which halves the memory traffic of blending into it. Frame buffers
+  // that explicitly ask for HDR are left alone. Does nothing if the frame buffer doesn't exist or the
+  // renderer doesn't support it.
+  virtual void setFrameBufferHdr(String const& frameBufferId, bool hdr) { _unused(frameBufferId); _unused(hdr); }
+
+  // Overrides the effect blend mode for the next flush() only, so one fully opaque layer can be
+  // drawn without reading the destination. Pass an empty Maybe to go back to the effect blend mode.
+  virtual void setBlendModeOverride(Maybe<BlendMode> const& mode) { _unused(mode); }
+
+  // When true, the next "world" effect renders straight to the screen instead of the world frame buffer.
+  virtual void setWorldDirectToScreen(bool direct) { _unused(direct); }
   virtual Vec2U currentFrameBufferSize() const = 0;
   virtual String currentEffectName() const = 0;
 
   virtual bool switchEffectConfig(String const& name) = 0;
+
+  // Copies the effect parameters and textures currently set on one effect into another effect with
+  // the same parameter and texture names. Does not change the current effect.
+  virtual bool copyEffectState(String const& from, String const& to) { _unused(from); _unused(to); return false; }
+
+  // Clears a frame buffer's colour attachment to its configured clear colour.
+  virtual bool clearFrameBuffer(String const& id) { _unused(id); return false; }
 
   // Any further rendering will be scissored based on this rect, specified in
   // pixels
@@ -189,7 +212,9 @@ public:
 
   virtual List<RenderPrimitive>& immediatePrimitives() = 0;
   virtual void render(RenderPrimitive primitive) = 0;
-  virtual void renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation = Mat3F::identity()) = 0;
+  // When replace is true the buffer is drawn without blending, so every pixel of it must be fully
+  // opaque (no read of the destination is needed then).
+  virtual void renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation = Mat3F::identity(), bool replace = false) = 0;
 
   virtual void flush() = 0;
 };
