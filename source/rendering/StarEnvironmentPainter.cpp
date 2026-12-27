@@ -1613,6 +1613,10 @@ List<RectI> EnvironmentPainter::visibleRectsOutsideOpaqueParallax(List<RectI> co
   return result;
 }
 
+void EnvironmentPainter::setParallaxFastShader(bool enabled) {
+  m_parallaxFastShader = enabled;
+}
+
 void EnvironmentPainter::renderParallaxLayers(
     Vec2F parallaxWorldPosition, WorldCamera const& camera, ParallaxLayers const& layers, SkyRenderData const& sky,
     List<RectI> const* visibleScreenRects) {
@@ -1620,6 +1624,17 @@ void EnvironmentPainter::renderParallaxLayers(
     planParallaxLayers(parallaxWorldPosition, camera, layers, sky, visibleScreenRects);
 
   auto& primitives = m_renderer->immediatePrimitives();
+
+  // world_parallax has the same output as world.frag for quads without light map, with much less shader
+  // to run per pixel. Light mapped layers need world.frag.
+  bool fastShader = m_parallaxFastShader;
+  for (auto const& layer : m_parallaxPlan) {
+    for (auto const& quad : layer.visible)
+      fastShader = fastShader && quad.lightMapMultiplier == 0.0f;
+  }
+  String previousEffect = m_renderer->currentEffectName();
+  fastShader = fastShader && previousEffect == "world" && m_renderer->copyEffectState("world", "world_parallax")
+      && m_renderer->switchEffectConfig("world_parallax");
 
   for (auto& layer : m_parallaxPlan) {
     for (auto& quad : layer.visible) {
@@ -1632,6 +1647,8 @@ void EnvironmentPainter::renderParallaxLayers(
   }
 
   m_renderer->flush();
+  if (fastShader)
+    m_renderer->switchEffectConfig(previousEffect);
   clearParallaxPlan();
 }
 

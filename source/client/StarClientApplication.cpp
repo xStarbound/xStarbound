@@ -808,6 +808,7 @@ void ClientApplication::renderReload() {
   // load, the debris and particles simply fall back to drawing at full resolution.
   for (auto const& name : {"debris_eighth", "debris_eighth_composite", "debris_quarter", "debris_quarter_composite", "debris", "debris_composite",
            "world_particles_half", "world_particles_quarter", "particles_half_composite", "particles_quarter_composite", "world_rays",
+           "world_parallax",
            "world_tile_cache", "tile_cache_composite"}) {
     try {
       loadEffectConfig(name);

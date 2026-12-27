@@ -45,6 +45,8 @@ public:
 
   // Crop parallax quads to the non-transparent part of their images (same picture, less fill).
   void setParallaxTrim(bool trim);
+  // Draw the parallax with a lighter shader than world.frag. Only valid with the stock world shader.
+  void setParallaxFastShader(bool enabled);
   // Limit orbiter sprites (Sun excluded) to the screen areas where the sky stays visible.
   void setOrbiterClip(bool clip);
   // Largest per-texel colour step (0-255) a debris image may have to be drawn into the reduced-resolution
@@ -143,6 +145,7 @@ private:
 
   double m_timer;
   bool m_parallaxTrim = true;
+  bool m_parallaxFastShader = false;
   bool m_orbiterClip = true;
   struct ParallaxPendingQuad {
     TexturePtr texture;

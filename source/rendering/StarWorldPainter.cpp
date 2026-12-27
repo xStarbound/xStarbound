@@ -62,13 +62,16 @@ unsigned WorldPainter::backgroundCacheMarginTiles() const {
 
 bool WorldPainter::stockWorldShader() {
   if (!m_stockWorldShader) {
-    // The background cache lights its contents with its own copy of the world shader, so a mod that
-    // replaces or patches that shader would not show on the background.
-    String stockSource = m_assets->assetSource("/rendering/effects/world_tile_cache.config");
-    m_stockWorldShader = true;
+    // The background cache and the parallax use their own versions of the world shader, so a mod that
+    // replaces or patches that shader would not show on them.
+    String const reference = "/rendering/effects/world_tile_cache.config";
+    m_stockWorldShader = m_assets->assetExists(reference);
+    if (!*m_stockWorldShader)
+      return false;
+    String stockSource = m_assets->assetSource(reference);
     for (String const path : {"/rendering/effects/world.config", "/rendering/effects/world.vert", "/rendering/effects/world.frag"}) {
       if (m_assets->assetSource(path) != stockSource || !m_assets->assetPatchSources(path).empty()) {
-        Logger::info("Background tile cache: off, a mod changes '{}'", path);
+        Logger::info("Background tile cache and parallax shader: off, a mod changes '{}'", path);
         m_stockWorldShader = false;
         break;
       }
@@ -333,6 +336,8 @@ void WorldPainter::render(WorldRenderData& renderData, function<void()> lightWai
 
   m_environmentPainter->setDebrisSharpThreshold(configuration->get("debrisSharpThreshold").optInt().value(64));
   m_environmentPainter->setParallaxTrim(configuration->get("parallaxTrim").optBool().value(true));
+  m_environmentPainter->setParallaxFastShader(configuration->get("parallaxFastShader").optBool().value(true)
+      && !fancyLighting && stockWorldShader());
   m_tilePainter->setOpaqueSplit(configuration->get("tileOpaqueSplit").optBool().value(true));
   m_tilePainter->setTileTrim(configuration->get("tileTrim").optBool().value(true));
   m_tilePainter->setDarkTrim(configuration->get("darkTrim").optBool().value(true));
