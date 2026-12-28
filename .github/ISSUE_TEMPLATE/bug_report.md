@@ -37,9 +37,11 @@ Depending on your OS and what version of Starbound you have, the log files are l
 
 **IF YOU'RE ON WINDOWS, READ THE FOLLOWING!**
 
-**If you're reporting an «access of address 0x18» crash on xClient and you have an NVIDIA card, disable NVIDIA's «threaded optimisation» feature for xClient in the NVIDIA Control Panel or downgrade your driver to v566.x (or older) first! If the crash still occurs after doing that and restarting xClient, _then_ create an issue.**
+**If you're reporting a seemingly random «access of address 0x18» or «access of address 0x...0018» crash on xClient and you have an NVIDIA card, disable NVIDIA's «threaded optimisation» feature for xClient in the NVIDIA Control Panel or downgrade your driver to v566.x (or older) first! If the crash still occurs after doing that and restarting xClient, _then_ create an issue.**
 
-If you're reporting a crash on an MSVC / Visual Studio build on Windows, rebuild on `Debug` or `RelWithDebInfo` first, then attempt to reproduce the crash and submit logs from the new build. Make sure the generated `.pdb` files for xServer and xClient are present in the same directory (or directories) as the executables on `RelWithDebInfo` builds; you'll need to copy those files from their respective nested `PDBs\` directories in the build tree.
+**If xClient, xServer or any of the bundled utilities crashes and there are no symbols shown in the error dialogue, _INSTALL THE PDB FILES (`windows-pdbs.zip`) AND REPRODUCE THE CRASH BEFORE REPORTING_, or attempt to reproduce the issue on the fallback builds. The `xclient.pdb` and `xserver.pdb` files _GO IN THE SAME FOLDER AS THE MATCHING `.EXE`S._ Crashes on Windows builds are nearly impossible for developers and contributors to debug without the symbols.**
+
+If you're reporting a crash on an MSVC / Visual Studio build you've built yourself on Windows, rebuild on `Debug` or `RelWithDebInfo` first, then attempt to reproduce the crash and submit logs from the new build. Make sure the generated `.pdb` files for xServer and xClient are present in the same directory (or directories) as the executables on `RelWithDebInfo` builds; you'll need to copy those files from their respective nested `PDBs\` directories in the build tree.
 
 - **Windows (Steam):** Defaults to `C:\Program Files\Steam\steamapps\common\Starbound\xsb-win64\`. Replace `C:\Program Files (x86)\Steam\steamapps\common\` with the path to your custom installation directory for Starbound, if you use one.
 - **Windows (GOG):** Defaults to `C:\GOG Games\Starbound\xsb-win64\`.
