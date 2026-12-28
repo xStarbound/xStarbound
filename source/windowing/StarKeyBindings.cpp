@@ -1,24 +1,23 @@
 #include "StarKeyBindings.hpp"
-#include "StarRoot.hpp"
 #include "StarConfiguration.hpp"
-#include "StarLogging.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarLogging.hpp"
+#include "StarRoot.hpp"
 
 #include <bitset>
 
 namespace Star {
 
 HashMap<Key, KeyMod> const KeyChordMods{
-  {Key::LShift, KeyMod::LShift},
-  {Key::RShift, KeyMod::RShift},
-  {Key::LCtrl, KeyMod::LCtrl},
-  {Key::RCtrl, KeyMod::RCtrl},
-  {Key::LAlt, KeyMod::LAlt},
-  {Key::RAlt, KeyMod::RAlt},
-  {Key::LGui, KeyMod::LGui},
-  {Key::RGui, KeyMod::RGui},
-  {Key::AltGr, KeyMod::AltGr}
-};
+    {Key::LShift, KeyMod::LShift},
+    {Key::RShift, KeyMod::RShift},
+    {Key::LCtrl, KeyMod::LCtrl},
+    {Key::RCtrl, KeyMod::RCtrl},
+    {Key::LAlt, KeyMod::LAlt},
+    {Key::RAlt, KeyMod::RAlt},
+    {Key::LGui, KeyMod::LGui},
+    {Key::RGui, KeyMod::RGui},
+    {Key::AltGr, KeyMod::AltGr}};
 
 EnumMap<InterfaceAction> const InterfaceActionNames{
     {InterfaceAction::None, "None"},
@@ -127,10 +126,9 @@ Json inputDescriptorToJson(KeyChord const& chord) {
       modNames.append(p.second);
   }
   return JsonObject{
-    {"type", "key"},
-    {"value", KeyNames.getRight(chord.key)},
-    {"mods", modNames}
-  };
+      {"type", "key"},
+      {"value", KeyNames.getRight(chord.key)},
+      {"mods", modNames}};
 }
 
 String printInputDescriptor(KeyChord chord) {
@@ -140,7 +138,8 @@ String printInputDescriptor(KeyChord chord) {
       modNames.append(p.second);
   }
 
-  return String::joinWith(" + ", modNames.join(" + "), KeyNames.getRight(chord.key));
+  // FezzedOne: Allows keys without names to be properly bound without an exception getting thrown.
+  return String::joinWith(" + ", modNames.join(" + "), KeyNames.valueRight(chord.key, "<unknown>"));
 }
 
 KeyBindings::KeyBindings() {}
@@ -206,7 +205,7 @@ Set<InterfaceAction> KeyBindings::actions(KeyChord chord) const {
 }
 
 Set<InterfaceAction> KeyBindings::actionsForKey(Key key) const {
-  return Set<InterfaceAction>::from(m_actions.value(key).transformed([](auto p){ return p.second; }));
+  return Set<InterfaceAction>::from(m_actions.value(key).transformed([](auto p) { return p.second; }));
 }
 
-}
+} // namespace Star

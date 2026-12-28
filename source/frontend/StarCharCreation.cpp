@@ -162,8 +162,7 @@ CharCreationPane::CharCreationPane(std::function<void(PlayerPtr)> requestCloseFu
   guiReader.registerCallback("species", [=](Widget* button) {
     size_t speciesChoice = convert<ButtonWidget>(button)->buttonGroupId();
     auto speciesDb = Root::singleton().speciesDatabase();
-    if (speciesChoice < m_speciesList.size() && speciesChoice != m_speciesChoice
-        && speciesDb->allSpecies().contains(m_speciesList[speciesChoice])) {
+    if (speciesChoice < m_speciesList.size() && speciesChoice != m_speciesChoice && speciesDb->allSpecies().contains(m_speciesList[speciesChoice])) {
       m_speciesChoice = speciesChoice;
       if (!m_skipRandomisation) {
         m_speciesChanged = true;
@@ -254,7 +253,7 @@ CharCreationPane::CharCreationPane(std::function<void(PlayerPtr)> requestCloseFu
       m_speciesChoice = validSpeciesIndices[random.randu32() % validSpeciesIndices.size()];
     else
       m_speciesChoice = random.randu32() % m_speciesList.size();
-    m_genderChoice = random.randu32();
+    m_genderChoice = random.randu32() % 2;
     m_modeChoice = 1;
     randomize();
     randomizeName();
@@ -379,9 +378,15 @@ bool CharCreationPane::sendEvent(InputEvent const& event) {
 
 void CharCreationPane::randomizeName() {
   size_t speciesChoice = m_speciesChoice < m_speciesList.size() ? m_speciesChoice : 0;
+  if (m_speciesList.empty()) return;
   String speciesName = m_isExistingPlayer ? m_previewPlayer->species() : m_speciesList[speciesChoice];
-  auto species = Root::singleton().speciesDatabase()->species(speciesName);
+  speciesName = speciesName.toLower();
+  auto speciesDb = Root::singleton().speciesDatabase();
+  auto const& loadedSpecies = speciesDb->allSpecies();
+  if (!loadedSpecies.contains(speciesName)) return;
+  auto species = loadedSpecies.get(speciesName);
   auto tb = fetchChild<TextBoxWidget>("name");
+  if (species->options().genderOptions.empty()) return;
   auto genderOption = species->options().genderOptions.wrap(m_genderChoice);
   int limiter = 100;
   while (!tb->setText(Root::singleton().nameGenerator()->generateName(species->nameGen(genderOption.gender)))) {
@@ -397,8 +402,15 @@ void CharCreationPane::changed() {
 
   auto textBox = fetchChild<TextBoxWidget>("name");
   size_t speciesChoice = m_speciesChoice < m_speciesList.size() ? m_speciesChoice : 0;
-  auto speciesDefinition = Root::singleton().speciesDatabase()->species(m_speciesList[speciesChoice]);
+  if (m_speciesList.empty()) return;
+  String speciesName = m_isExistingPlayer ? m_previewPlayer->species() : m_speciesList[speciesChoice];
+  speciesName = speciesName.toLower();
+  auto speciesDb = Root::singleton().speciesDatabase();
+  auto const& loadedSpecies = speciesDb->allSpecies();
+  if (!loadedSpecies.contains(speciesName)) return;
+  auto speciesDefinition = loadedSpecies.get(speciesName);
   auto species = speciesDefinition->options();
+  if (species.genderOptions.empty()) return;
   auto genderOptions = species.genderOptions.wrap(m_genderChoice);
   int genderIdx = pmod<int64_t>(m_genderChoice, species.genderOptions.size());
 
@@ -616,7 +628,11 @@ PanePtr CharCreationPane::createTooltip(Vec2I const& screenPosition) {
         return {};
 
       String speciesName = m_speciesList[speciesIndex];
-      Star::SpeciesDefinitionPtr speciesDefinition = Root::singleton().speciesDatabase()->species(speciesName);
+      speciesName = speciesName.toLower();
+      auto speciesDb = Root::singleton().speciesDatabase();
+      auto const& loadedSpecies = speciesDb->allSpecies();
+      if (!loadedSpecies.contains(speciesName)) return {};
+      auto speciesDefinition = loadedSpecies.get(speciesName);
 
       // make a tooltip from the config file
       PanePtr tooltip = makeObject<Pane>();
