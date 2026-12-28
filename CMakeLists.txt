@@ -650,11 +650,11 @@ endif()
 
 if(STAR_USE_MIMALLOC)
     # Assumes mimalloc was configured with an "mi_" function prefix
-    # FezzedOne: Use the MinGW root directory for `mimalloc` on MSVC builds because fuck VCPKG.
-    if (STAR_SYSTEM_WINDOWS)
-        set(MIMALLOC_ROOT_DIR "../lib/mingw/")
+  if(STAR_SYSTEM_WINDOWS AND NOT STAR_CROSS_COMPILE)
+        find_package(mimalloc CONFIG REQUIRED)
+    else()  
+        find_package(mimalloc REQUIRED)
     endif()
-    find_package(mimalloc REQUIRED)
 
     include_directories(SYSTEM ${MIMALLOC_INCLUDE_DIR})
     set(STAR_EXT_LIBS ${MIMALLOC_LIBRARY})

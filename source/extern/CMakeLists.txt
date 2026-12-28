@@ -36,6 +36,18 @@ if(STAR_USE_RPMALLOC)
           re2
           ${STAR_EXT_LIBS}
   )
+elseif(STAR_USE_MIMALLOC AND STAR_SYSTEM_WINDOWS AND NOT STAR_CROSS_COMPILE)
+  target_link_libraries(star_extern
+          INTERFACE
+          curve25519
+          fmt
+          pluto
+          tinyformat
+          xxhash
+          $<IF:$<TARGET_EXISTS:mimalloc-static>,mimalloc-static,mimalloc>
+          re2
+          ${STAR_EXT_LIBS}
+  )
 else()
   target_link_libraries(star_extern
           INTERFACE
