@@ -358,6 +358,10 @@ The following mods for xStarbound, Asterbound, and/or OpenStarbound have special
   - [NostalgiaLights](https://steamcommunity.com/sharedfiles/filedetails/?id=3845859384).
   - [Recolour Shader](https://steamcommunity.com/sharedfiles/filedetails/?id=3431151263).
 
+The following mods _should_ be compatible with xStarbound, but haven't been reviewed for compatibility:
+
+- The Orbit Observatory mods (like [this one](https://steamcommunity.com/sharedfiles/filedetails/?id=3865258730)) — a bunch of mostly AI-generated mods that includes a number of borrowed ports; these _should_ not require any OpenStarbound/Asterbound-only APIs. Feel free to test.
+
 The following «[oSB]»- or «[OpenStarbound]»-tagged mods either do not actually require OpenStarbound (or xStarbound, or oSBM) for any part of their intended functionality, or only «require» OpenStarbound or xStarbound in the sense that they are designed for clients that support extended cosmetic slots, overlays or underlays:
 
 - [Aiko's Additions](https://steamcommunity.com/workshop/filedetails/?id=3603021961) — has no OpenStarbound requirement despite the mod's description.
@@ -450,6 +454,7 @@ The following OpenStarbound mods are _NOT_ fully compatible with xStarbound due 
 - [Starbound - Retro Title Replacer](https://steamcommunity.com/sharedfiles/filedetails/?id=3861951728) — likely not fully compatible with xStarbound due to dependence on OpenStarbound's title screen changes.
 - [Starcrash (Cozy Life-Sim)](https://steamcommunity.com/sharedfiles/filedetails/?id=3860680218) and its [Brazilian Portuguese version](https://steamcommunity.com/sharedfiles/filedetails/?id=3860689830) — requires OpenStarbound/Asterbound-only `npc` callbacks and NPC netcode for setting/changing NPC appearances.
 - [Stuck Energy Bar](https://steamcommunity.com/sharedfiles/filedetails/?id=3840290285) — is a fix for a (now) stable-OpenStarbound-only bug (which may also manifest on oSBM). Redundant on xStarbound, Asterbound and retail Starbound.
+- [Weather parallax changes test](https://steamcommunity.com/sharedfiles/filedetails/?id=3865454581) — requires a weather-based parallax feature present only in Asterbound and OpenStarbound that modifies netcode, and is therefore not compatible with xStarbound.
 
 The following OpenStarbound mods have an author who is actively hostile to xStarbound and potentially Asterbound:
 
