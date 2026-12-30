@@ -2,8 +2,8 @@
 #define STAR_JSON_HPP
 
 #include "StarDataStream.hpp"
-#include "StarVariant.hpp"
 #include "StarString.hpp"
+#include "StarVariant.hpp"
 #include "StarXXHash.hpp"
 
 namespace Star {
@@ -104,9 +104,8 @@ public:
   IteratorWrapper<JsonArray> iterateArray() const;
   IteratorWrapper<JsonObject> iterateObject() const;
 
-  // opt* methods work like this, if the json is null, it returns none.  If the
-  // json is convertible, it returns the converted type, otherwise an exception
-  // occurrs.
+  // opt* methods work like this: If the json is null or the wrong type, it returns none. If the
+  // json is convertible, it returns the converted type, otherwise none.
   Maybe<Json> opt() const;
   Maybe<double> optDouble() const;
   Maybe<float> optFloat() const;
@@ -132,7 +131,7 @@ public:
   JsonObject getObject(size_t index) const;
 
   // These versions of get* return default value if the index is out of range,
-  // or if the value pointed to is null.
+  // or if the value pointed to is the wrong type.
   Json get(size_t index, Json def) const;
   double getDouble(size_t index, double def) const;
   float getFloat(size_t index, float def) const;
@@ -146,7 +145,7 @@ public:
   // If object type, whether object contains key
   bool contains(String const& key) const;
 
-  // If this json is object type, get the value for the given key
+  // If this json is object type, get the value for the given key, otherwise throw.
   Json get(String const& key) const;
   double getDouble(String const& key) const;
   float getFloat(String const& key) const;
@@ -158,7 +157,7 @@ public:
   JsonObject getObject(String const& key) const;
 
   // These versions of get* return the default if the key is missing or the
-  // value is null.
+  // value is the wrong type.
   Json get(String const& key, Json def) const;
   double getDouble(String const& key, double def) const;
   float getFloat(String const& key, float def) const;
@@ -193,7 +192,7 @@ public:
   JsonArray queryArray(String const& path) const;
   JsonObject queryObject(String const& path) const;
 
-  // These versions of get* do not throw on missing / null keys anywhere in the
+  // These versions of get* do not throw on missing / wrong-typed keys anywhere in the
   // query path.
   Json query(String const& path, Json def) const;
   double queryDouble(String const& path, double def) const;
@@ -205,7 +204,7 @@ public:
   JsonArray queryArray(String const& path, JsonArray def) const;
   JsonObject queryObject(String const& path, JsonObject def) const;
 
-  // Returns none on on missing / null keys anywhere in the query path.  Will
+  // Returns none on on missing / wrong-typed keys anywhere in the query path.  Will
   // never return a null value, just an empty Maybe.
   Maybe<Json> optQuery(String const& path) const;
   Maybe<double> optQueryDouble(String const& path) const;
@@ -372,9 +371,11 @@ Json jsonMergeQueryDef(String const& key, Json def, Json const& first, T const&.
 // For all other types, the values must be equal.
 bool jsonPartialMatch(Json const& base, Json const& compare);
 
-}
+} // namespace Star
 
-template <> struct fmt::formatter<Star::Json> : ostream_formatter {};
-template <> struct fmt::formatter<Star::JsonObject> : ostream_formatter {};
+template <>
+struct fmt::formatter<Star::Json> : ostream_formatter {};
+template <>
+struct fmt::formatter<Star::JsonObject> : ostream_formatter {};
 
 #endif

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-set(XSB_VERSION 5.1.0.3)
+set(XSB_VERSION 5.2)
 set(XSB_ASSET_VERSION 5.1.0.2)
 set(XSB_NETWORK_VERSION 5.1)
 
