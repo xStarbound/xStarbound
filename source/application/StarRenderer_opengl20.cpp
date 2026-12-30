@@ -2,6 +2,7 @@
 #include "StarCasting.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarLogging.hpp"
+#include <cstring>
 
 namespace Star {
 
@@ -226,11 +227,32 @@ void OpenGl20Renderer::applyBlendMode(BlendMode mode) {
     case BlendMode::Replace:
       glDisable(GL_BLEND);
       break;
+    case BlendMode::AlphaAccumulate:
+      glEnable(GL_BLEND);
+      glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      break;
+    case BlendMode::PreMultiplied:
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      break;
   }
+}
+
+void OpenGl20Renderer::setBlendModeOverride(Maybe<BlendMode> const& mode) {
+  flushImmediatePrimitives();
+  m_blendModeOverride = mode;
+}
+
+void OpenGl20Renderer::setWorldDirectToScreen(bool direct) {
+  m_worldDirect = direct;
 }
 
 OpenGl20Renderer::GlFrameBuffer::GlFrameBuffer(Json const& fbConfig) : config(fbConfig) {
   clear = config.getBool("clear", true);
+  if (auto cc = config.optArray("clearColor")) {
+    if (cc->size() == 4)
+      clearColor = Vec4F((*cc)[0].toFloat(), (*cc)[1].toFloat(), (*cc)[2].toFloat(), (*cc)[3].toFloat());
+  }
 
   String sizeModeStr = config.getString("sizeMode", "screen");
   if (sizeModeStr.equalsIgnoreCase("tileGrid"))
@@ -241,9 +263,11 @@ OpenGl20Renderer::GlFrameBuffer::GlFrameBuffer(Json const& fbConfig) : config(fb
     sizeMode = SizeMode::Screen;
 
   explicitFormat = config.optString("format");
+  configuredFormat = explicitFormat;
   attachmentConfigs = config.getArray("attachments", {});
   sizeDiv = max<unsigned>(1, config.getUInt("sizeDiv", 1));
   sizeMul = max<unsigned>(1, config.getUInt("sizeMul", 1));
+  sizeMargin = config.getUInt("sizeMargin", 0);
   alpha = config.getBool("alpha", false) || (explicitFormat && explicitFormat->toUpper().beginsWith("RGBA"));
   if (auto hdrJson = config.opt("hdr")) {
     if (hdrJson->isType(Json::Type::Bool))
@@ -406,7 +430,21 @@ void OpenGl20Renderer::GlFrameBuffer::resize(Vec2U const& newSize) {
 
   currentSize = clamped;
 
-  auto resizeTex = [&](RefPtr<GlLoneTexture>& tex, Maybe<String> const& fmtOverride) {
+  reallocateTextures();
+
+  GLint prevDrawFb = 0;
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDrawFb);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, id);
+  glClear(GL_COLOR_BUFFER_BIT);
+  if (hasAlt) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, altId);
+    glClear(GL_COLOR_BUFFER_BIT);
+  }
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevDrawFb);
+}
+
+void OpenGl20Renderer::GlFrameBuffer::reallocateTextures() {
+  auto reallocTex = [&](RefPtr<GlLoneTexture>& tex, Maybe<String> const& fmtOverride) {
     if (!tex)
       return;
     tex->textureSize = currentSize;
@@ -417,15 +455,30 @@ void OpenGl20Renderer::GlFrameBuffer::resize(Vec2U const& newSize) {
   };
 
   Maybe<String> firstFmt = attachmentConfigs.empty() ? Maybe<String>() : attachmentConfigs[0].optString("format");
-  resizeTex(texture, firstFmt);
+  reallocTex(texture, firstFmt);
   for (size_t i = 0; i < extraAttachments.size(); ++i)
-    resizeTex(extraAttachments[i], attachmentConfigs[i + 1].optString("format"));
+    reallocTex(extraAttachments[i], attachmentConfigs[i + 1].optString("format"));
 
   if (hasAlt) {
-    resizeTex(altTexture, firstFmt);
+    reallocTex(altTexture, firstFmt);
     for (size_t i = 0; i < altExtraAttachments.size(); ++i)
-      resizeTex(altExtraAttachments[i], attachmentConfigs[i + 1].optString("format"));
+      reallocTex(altExtraAttachments[i], attachmentConfigs[i + 1].optString("format"));
   }
+}
+
+// Only plain RGBA16F frame buffers that don't ask for HDR in their config can be reduced to RGBA8.
+bool OpenGl20Renderer::GlFrameBuffer::canReducePrecision() const {
+  return configuredFormat && configuredFormat->equalsIgnoreCase("RGBA16F") && attachmentConfigs.empty() && !config.contains("hdr");
+}
+
+void OpenGl20Renderer::GlFrameBuffer::setReducedPrecision(bool reduced) {
+  reduced = reduced && canReducePrecision();
+  if (reduced == reducedPrecision)
+    return;
+  reducedPrecision = reduced;
+  explicitFormat = reduced ? Maybe<String>(String("RGBA8")) : configuredFormat;
+
+  reallocateTextures();
 
   GLint prevDrawFb = 0;
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDrawFb);
@@ -468,7 +521,8 @@ Vec2U OpenGl20Renderer::targetFrameBufferSize(GlFrameBuffer const& fb) const {
     return *fb.overrideSize;
   if (fb.sizeMode == GlFrameBuffer::SizeMode::TileGrid)
     return Vec2U(max<unsigned>(1, m_tileGridSize[0] * fb.sizeMul), max<unsigned>(1, m_tileGridSize[1] * fb.sizeMul));
-  return Vec2U(max<unsigned>(1, m_screenSize[0] / fb.sizeDiv), max<unsigned>(1, m_screenSize[1] / fb.sizeDiv));
+  return Vec2U(max<unsigned>(1, m_screenSize[0] / fb.sizeDiv), max<unsigned>(1, m_screenSize[1] / fb.sizeDiv))
+      + Vec2U::filled(2 * fb.sizeMargin);
 }
 
 void OpenGl20Renderer::updateFrameBufferSizes() {
@@ -781,10 +835,13 @@ void OpenGl20Renderer::setEffectTexture(String const& textureName, Image const& 
 
   if (!ptr->textureValue || ptr->textureValue->textureId == 0) {
     ptr->textureValue = createGlTexture(image, ptr->textureAddressing, ptr->textureFiltering);
-  } else {
+    ptr->uploadedImage = image;
+  } else if (!sameImageData(ptr->uploadedImage, image)) {
     glBindTexture(GL_TEXTURE_2D, ptr->textureValue->textureId);
     ptr->textureValue->textureSize = image.size();
-    uploadTextureImage(image.pixelFormat(), image.size(), image.data());
+    if (!image.empty())
+      uploadTextureImage(image.pixelFormat(), image.size(), image.data());
+    ptr->uploadedImage = image;
   }
 
   if (ptr->textureSizeUniform != -1) {
@@ -799,12 +856,17 @@ void OpenGl20Renderer::setTexture(String const& textureName, Image const& image)
     auto tex = createGlTexture(image, TextureAddressing::Clamp, TextureFiltering::Nearest);
     m_textures[textureName] = tex;
     ptr = m_textures.ptr(textureName);
+    m_uploadedImages[textureName] = image;
   } else {
     flushImmediatePrimitives();
-    glBindTexture(GL_TEXTURE_2D, (*ptr)->textureId);
-    (*ptr)->textureSize = image.size();
-    if (!image.empty())
-      uploadTextureImage(image.pixelFormat(), image.size(), image.data());
+    auto& uploaded = m_uploadedImages[textureName];
+    if (!sameImageData(uploaded, image)) {
+      glBindTexture(GL_TEXTURE_2D, (*ptr)->textureId);
+      (*ptr)->textureSize = image.size();
+      if (!image.empty())
+        uploadTextureImage(image.pixelFormat(), image.size(), image.data());
+      uploaded = image;
+    }
   }
 
   if (m_currentEffect) {
@@ -827,6 +889,11 @@ void OpenGl20Renderer::setTileGridSize(Vec2U tileGridSize) {
     if (pair.second->sizeMode == GlFrameBuffer::SizeMode::TileGrid)
       pair.second->resize(targetFrameBufferSize(*pair.second));
   }
+}
+
+void OpenGl20Renderer::setFrameBufferHdr(String const& frameBufferId, bool hdr) {
+  if (auto ptr = m_frameBuffers.ptr(frameBufferId))
+    (*ptr)->setReducedPrecision(!hdr);
 }
 
 Vec2U OpenGl20Renderer::currentFrameBufferSize() const {
@@ -854,9 +921,21 @@ bool OpenGl20Renderer::switchEffectConfig(String const& name) {
                         ? String("world")
                         : *outFrameBufferId;
     auto outBuf = getGlFrameBuffer(resolvedOutFb);
-    if (effect.doubleBuffered && !outBuf->hasAlt)
-      outBuf->enableAlt();
-    switchGlFrameBuffer(outBuf, effect.doubleBuffered);
+    if (m_worldDirect && resolvedOutFb == "world") {
+      // Draw the world straight to the screen. Mark the world buffer as already shown so the
+      // interface effect does not copy it back over the frame.
+      outBuf->blitted = true;
+      m_currentFrameBuffer.reset();
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+      glViewport(0, 0, m_screenSize[0], m_screenSize[1]);
+    } else {
+      if (effect.doubleBuffered) {
+        if (!outBuf->hasAlt)
+          outBuf->enableAlt();
+        outBuf->altUsed = true;
+      }
+      switchGlFrameBuffer(outBuf, effect.doubleBuffered);
+    }
   } else {
     m_currentFrameBuffer.reset();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -864,6 +943,7 @@ bool OpenGl20Renderer::switchEffectConfig(String const& name) {
   }
 
   applyBlendMode(effect.blendMode);
+  m_blendModeOverride = {};
 
   glUseProgram(m_program = effect.program);
   setupGlUniforms(effect);
@@ -908,6 +988,62 @@ bool OpenGl20Renderer::switchEffectConfig(String const& name) {
   return true;
 }
 
+bool OpenGl20Renderer::copyEffectState(String const& fromName, String const& toName) {
+  Effect* from = m_effects.ptr(fromName);
+  Effect* to = m_effects.ptr(toName);
+  if (!from || !to)
+    return false;
+
+  flushImmediatePrimitives();
+  GLuint prevProgram = m_program;
+  if (prevProgram != to->program)
+    glUseProgram(to->program);
+
+  for (auto& p : to->parameters) {
+    auto src = from->parameters.ptr(p.first);
+    if (!src || !src->parameterValue || src->parameterType != p.second.parameterType)
+      continue;
+    uploadUniformValue(p.second.parameterUniform, *src->parameterValue);
+    p.second.parameterValue = src->parameterValue;
+  }
+  for (auto& t : to->textures) {
+    auto src = from->textures.ptr(t.first);
+    if (!src || !src->textureValue)
+      continue;
+    t.second.textureValue = src->textureValue;
+    if (t.second.textureSizeUniform != -1)
+      glUniform2f(t.second.textureSizeUniform, src->textureValue->textureSize[0], src->textureValue->textureSize[1]);
+  }
+
+  if (prevProgram != to->program)
+    glUseProgram(prevProgram);
+  return true;
+}
+
+bool OpenGl20Renderer::clearFrameBuffer(String const& id) {
+  auto ptr = m_frameBuffers.ptr(id);
+  if (!ptr || !*ptr)
+    return false;
+  RefPtr<GlFrameBuffer> frameBuffer = *ptr;
+  flushImmediatePrimitives();
+  bool scissor = (bool)m_scissorRect;
+  if (scissor)
+    glDisable(GL_SCISSOR_TEST);
+  GLint prevDraw = 0;
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDraw);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer->drawId());
+  if (frameBuffer->clearColor)
+    glClearColor((*frameBuffer->clearColor)[0], (*frameBuffer->clearColor)[1], (*frameBuffer->clearColor)[2], (*frameBuffer->clearColor)[3]);
+  glClear(GL_COLOR_BUFFER_BIT);
+  if (frameBuffer->clearColor)
+    glClearColor(0.0, 0.0, 0.0, 1.0);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevDraw);
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
+  frameBuffer->needsClear = false;
+  return true;
+}
+
 void OpenGl20Renderer::setScissorRect(Maybe<RectI> const& scissorRect) {
   if (scissorRect == m_scissorRect)
     return;
@@ -933,6 +1069,9 @@ void OpenGl20Renderer::setSizeLimitEnabled(bool enabled) {
 
 void OpenGl20Renderer::setMultiTexturingEnabled(bool enabled) {
   m_useMultiTexturing = enabled;
+  // The immediate buffer is created before this is ever called, so it has to follow the setting too.
+  if (m_immediateRenderBuffer)
+    m_immediateRenderBuffer->useMultiTexturing = enabled;
 }
 
 TextureGroupPtr OpenGl20Renderer::createTextureGroup(TextureGroupSize textureSize, TextureFiltering filtering) {
@@ -971,9 +1110,9 @@ void OpenGl20Renderer::render(RenderPrimitive primitive) {
   m_immediatePrimitives.append(std::move(primitive));
 }
 
-void OpenGl20Renderer::renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation) {
+void OpenGl20Renderer::renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation, bool replace) {
   flushImmediatePrimitives();
-  renderGlBuffer(*convert<GlRenderBuffer>(renderBuffer.get()), transformation);
+  renderGlBuffer(*convert<GlRenderBuffer>(renderBuffer.get()), transformation, replace);
 }
 
 void OpenGl20Renderer::flush() {
@@ -993,26 +1132,61 @@ void OpenGl20Renderer::setScreenSize(Vec2U screenSize) {
     glUniform2f(m_fullScreenSizeUniform, (float)m_screenSize[0], (float)m_screenSize[1]);
 }
 
+void OpenGl20Renderer::ensureGlFrameBufferCleared(GlFrameBuffer& frameBuffer) {
+  if (!frameBuffer.needsClear)
+    return;
+  frameBuffer.needsClear = false;
+
+  bool scissor = (bool)m_scissorRect;
+  if (scissor)
+    glDisable(GL_SCISSOR_TEST);
+
+  if (frameBuffer.clearColor)
+    glClearColor((*frameBuffer.clearColor)[0], (*frameBuffer.clearColor)[1], (*frameBuffer.clearColor)[2], (*frameBuffer.clearColor)[3]);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.drawId());
+  glClear(GL_COLOR_BUFFER_BIT);
+  if (frameBuffer.hasAlt && frameBuffer.altUsed) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.readId(true));
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.drawId());
+  }
+  if (frameBuffer.clearColor)
+    glClearColor(0.0, 0.0, 0.0, 1.0);
+
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
+}
+
+void OpenGl20Renderer::clearDefaultFramebuffer() {
+  if (!m_defaultNeedsClear)
+    return;
+  m_defaultNeedsClear = false;
+
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  bool scissor = (bool)m_scissorRect;
+  if (scissor)
+    glDisable(GL_SCISSOR_TEST);
+  glClear(GL_COLOR_BUFFER_BIT);
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
+}
+
 void OpenGl20Renderer::startFrame() {
   if (m_scissorRect)
     glDisable(GL_SCISSOR_TEST);
 
+  // Frame buffers are cleared the first time they are used in a frame, so buffers that are not
+  // used (and the screen when a full-screen blit overwrites it) are not cleared at all.
   for (auto& frameBuffer : m_frameBuffers) {
-    if (frameBuffer.second->clear) {
-      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.second->drawId());
-      glClear(GL_COLOR_BUFFER_BIT);
-      if (frameBuffer.second->hasAlt) {
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer.second->readId(true));
-        glClear(GL_COLOR_BUFFER_BIT);
-      }
-    }
+    frameBuffer.second->needsClear = frameBuffer.second->clear;
     frameBuffer.second->blitted = false;
   }
+  m_defaultNeedsClear = true;
 
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  glClear(GL_COLOR_BUFFER_BIT);
 
   if (m_currentFrameBuffer) {
+    ensureGlFrameBufferCleared(*m_currentFrameBuffer);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_currentFrameBuffer->drawId());
     glViewport(0, 0, m_currentFrameBuffer->currentSize[0], m_currentFrameBuffer->currentSize[1]);
   } else {
@@ -1021,6 +1195,7 @@ void OpenGl20Renderer::startFrame() {
 
   if (m_scissorRect)
     glEnable(GL_SCISSOR_TEST);
+
 }
 
 void OpenGl20Renderer::finishFrame() {
@@ -1111,10 +1286,13 @@ TextureFiltering OpenGl20Renderer::GlTextureGroup::filtering() const {
 }
 
 TexturePtr OpenGl20Renderer::GlTextureGroup::create(Image const& texture) {
-  // If the image is empty, or would not fit in the texture atlas with border
-  // pixels, just create a regular texture
+  // If the image is empty, is large, or would not fit in the texture atlas with border
+  // pixels, just create a regular texture. Large images (cinematic frames, big parallax layers)
+  // skip the border copy into the shared atlas and the multi-megabyte atlas allocations.
+  constexpr unsigned MaxAtlasImageSize = 256;
   Vec2U atlasTextureSize = textureAtlasSet.atlasTextureSize();
-  if (texture.empty() || texture.width() + 2 > atlasTextureSize[0] || texture.height() + 2 > atlasTextureSize[1])
+  if (texture.empty() || texture.width() > MaxAtlasImageSize || texture.height() > MaxAtlasImageSize
+      || texture.width() + 2 > atlasTextureSize[0] || texture.height() + 2 > atlasTextureSize[1])
     return createGlTexture(texture, TextureAddressing::Clamp, textureAtlasSet.textureFiltering);
 
   auto glGroupedTexture = make_ref<GlGroupedTexture>();
@@ -1352,6 +1530,15 @@ bool OpenGl20Renderer::logGlErrorSummary(String prefix) {
   return false;
 }
 
+bool OpenGl20Renderer::sameImageData(Image const& a, Image const& b) {
+  if (a.empty() != b.empty() || a.size() != b.size() || a.pixelFormat() != b.pixelFormat())
+    return false;
+  if (a.empty())
+    return true;
+  size_t bytes = (size_t)a.width() * (size_t)a.height() * (size_t)a.bytesPerPixel();
+  return std::memcmp(a.data(), b.data(), bytes) == 0;
+}
+
 void OpenGl20Renderer::uploadTextureImage(PixelFormat pixelFormat, Vec2U size, uint8_t const* data) {
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
@@ -1445,14 +1632,21 @@ auto OpenGl20Renderer::createGlRenderBuffer() -> shared_ptr<GlRenderBuffer> {
   return glrb;
 }
 
-void OpenGl20Renderer::renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F const& transformation) {
+void OpenGl20Renderer::renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F const& transformation, bool replace) {
+  if (!m_currentFrameBuffer)
+    clearDefaultFramebuffer();
+  bool overriddenBlend = (bool)m_blendModeOverride;
+  if (overriddenBlend)
+    applyBlendMode(*m_blendModeOverride);
+  else if (replace)
+    applyBlendMode(BlendMode::Replace);
   for (auto const& vb : renderBuffer.vertexBuffers) {
     if (m_vertexTransformUniform != -1)
       glUniformMatrix3fv(m_vertexTransformUniform, 1, GL_TRUE, transformation.ptr());
 
     if (m_currentEffect) {
       if (m_currentEffect->includeVBTextures) {
-        for (size_t i = 0; i < vb.textures.size(); ++i) {
+        for (size_t i = 0; i < std::min(vb.textures.size(), m_textureSizeUniforms.size()); ++i) {
           if (m_textureSizeUniforms[i] != -1)
             glUniform2f(m_textureSizeUniforms[i], vb.textures[i].size[0], vb.textures[i].size[1]);
           glActiveTexture(GL_TEXTURE0 + i);
@@ -1499,6 +1693,9 @@ void OpenGl20Renderer::renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F 
     if (m_colorAttribute != -1) glDisableVertexAttribArray(m_colorAttribute);
     if (m_param1Attribute != -1) glDisableVertexAttribArray(m_param1Attribute);
   }
+
+  if ((overriddenBlend || replace) && m_currentEffect)
+    applyBlendMode(m_currentEffect->blendMode);
 }
 
 //Assumes the passed effect program is currently in use.
@@ -1553,9 +1750,18 @@ void OpenGl20Renderer::blitGlFrameBuffer(RefPtr<GlFrameBuffer> const& frameBuffe
   if (frameBuffer->blitted)
     return;
 
+  ensureGlFrameBufferCleared(*frameBuffer);
+
   Vec2U srcSize = frameBuffer->currentSize;
   Vec2U dstSize = m_currentFrameBuffer ? m_currentFrameBuffer->currentSize : m_screenSize;
   GLuint dstId = m_currentFrameBuffer ? m_currentFrameBuffer->drawId() : 0;
+  if (dstId == 0) {
+    // The blit covers the whole screen; it only needs a clear when scissoring limits the blit.
+    if (m_scissorRect)
+      clearDefaultFramebuffer();
+    else
+      m_defaultNeedsClear = false;
+  }
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dstId);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, frameBuffer->readId(useAlt));
   glBlitFramebuffer(
@@ -1570,12 +1776,15 @@ void OpenGl20Renderer::blitGlFrameBuffer(RefPtr<GlFrameBuffer> const& frameBuffe
 void OpenGl20Renderer::switchGlFrameBuffer(RefPtr<GlFrameBuffer> const& frameBuffer, bool swapBefore) {
   if (swapBefore && frameBuffer->hasAlt)
     frameBuffer->swap();
-  else if (m_currentFrameBuffer == frameBuffer)
+  else if (m_currentFrameBuffer == frameBuffer) {
+    ensureGlFrameBufferCleared(*frameBuffer);
     return;
+  }
 
+  m_currentFrameBuffer = frameBuffer;
+  ensureGlFrameBufferCleared(*frameBuffer);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameBuffer->drawId());
   glViewport(0, 0, frameBuffer->currentSize[0], frameBuffer->currentSize[1]);
-  m_currentFrameBuffer = frameBuffer;
 }
 
 GLint OpenGl20Renderer::Effect::getAttribute(String const& name) {

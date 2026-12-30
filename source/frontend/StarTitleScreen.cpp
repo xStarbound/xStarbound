@@ -158,6 +158,7 @@ void TitleScreen::renderInit(RendererPtr renderer) {
 
 void TitleScreen::render() {
   auto assets = Root::singleton().assets();
+  auto configuration = Root::singleton().configuration();
 
   float pixelRatio = m_guiContext->interfaceScale();
   Vec2F screenSize = Vec2F(m_guiContext->windowSize());
@@ -166,6 +167,17 @@ void TitleScreen::render() {
   float pixelRatioBasis = screenSize[1] / 1080.0f;
   float starAndDebrisRatio = lerp(0.0625f, pixelRatioBasis * 2.0f, pixelRatio);
   float orbiterAndPlanetRatio = lerp(0.125f, pixelRatioBasis * 3.0f, pixelRatio);
+
+  // Use the same reduced-resolution debris and cropped layers as the world backdrop. The title
+  // screen has its own environment painter, so it must be configured here too.
+  bool fancyLighting = configuration->get("pathTracedLighting").optBool().value(false);
+  m_environmentPainter->setParallaxTrim(configuration->get("parallaxTrim").optBool().value(true));
+  m_environmentPainter->setDebrisHalfRes(!fancyLighting && configuration->get("debrisHalfRes").optBool().value(true),
+      configuration->get("debrisHalfResMinRatio").optFloat().value(1.0f),
+      configuration->get("debrisQuarterRes").optBool().value(true),
+      configuration->get("debrisQuarterResMinRatio").optFloat().value(1.0f),
+      configuration->get("debrisEighthRes").optBool().value(true),
+      configuration->get("debrisEighthResMinRatio").optFloat().value(1.0f));
 
   m_environmentPainter->renderStars(starAndDebrisRatio, screenSize, skyRenderData);
   m_environmentPainter->renderDebrisFields(starAndDebrisRatio, screenSize, skyRenderData);
