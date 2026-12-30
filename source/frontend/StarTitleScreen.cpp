@@ -160,6 +160,12 @@ void TitleScreen::render() {
   auto assets = Root::singleton().assets();
   auto configuration = Root::singleton().configuration();
 
+  // The title screen draws its backdrop straight to the screen. Tell the renderer so effects that
+  // target the world frame buffer, like the reduced-resolution debris composite, draw over the
+  // backdrop instead of into the world buffer (which the interface pass would then copy over the
+  // screen, hiding the stars drawn before the debris).
+  m_renderer->setWorldDirectToScreen(true);
+
   float pixelRatio = m_guiContext->interfaceScale();
   Vec2F screenSize = Vec2F(m_guiContext->windowSize());
   auto skyRenderData = m_skyBackdrop->renderData();
