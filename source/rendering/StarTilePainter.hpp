@@ -199,6 +199,7 @@ private:
   bool m_opaqueSplit = true;
   bool m_tileTrim = true;
   bool m_backgroundCache = false;
+  bool m_backgroundCacheBlocked = false;
   bool m_buildingFullbrightBackground = false;
   // Must match sizeMargin of the tileCache frame buffer.
   static unsigned const BackgroundCacheMargin = 128;
