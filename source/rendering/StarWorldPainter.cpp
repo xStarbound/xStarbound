@@ -57,7 +57,7 @@ WorldCamera& WorldPainter::camera() {
 }
 
 unsigned WorldPainter::backgroundCacheMarginTiles() const {
-  return m_tilePainter ? m_tilePainter->backgroundCacheMarginTiles(m_camera) : 0;
+  return m_tilePainter && m_tileRenderDirectives.terrainLayers.background.empty() ? m_tilePainter->backgroundCacheMarginTiles(m_camera) : 0;
 }
 
 bool WorldPainter::stockWorldShader() {
@@ -172,6 +172,7 @@ void WorldPainter::setTileRenderDirectives(Json const& newDirectives) {
       m_tilePainter->flushCaches(m_tileRenderDirectives.liquids);
   } else if (newDirectives.isNull()) {
     m_tileRenderDirectives = TilePainter::TilePainterDirectives();
+    m_overlayRenderDirectives = {Directives(), Directives(), Directives(), Directives(), Directives()};
     if (m_tilePainter) m_tilePainter->flushCaches(m_tileRenderDirectives.liquids);
   }
 }

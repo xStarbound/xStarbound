@@ -112,6 +112,7 @@ void TilePainter::adjustLighting(WorldRenderData& renderData, Maybe<Vec3F> const
 }
 
 void TilePainter::setup(WorldCamera const& camera, WorldRenderData& renderData, TilePainterDirectives const& renderDirectives) {
+  m_backgroundCacheBlocked = !renderDirectives.terrainLayers.background.empty();
   auto cameraCenter = camera.centerWorldPosition();
   if (m_lastCameraCenter)
     m_cameraPan = renderData.geometry.diff(cameraCenter, *m_lastCameraCenter);
@@ -192,7 +193,7 @@ void TilePainter::invalidateBackgroundCache() {
 }
 
 unsigned TilePainter::backgroundCacheMarginTiles(WorldCamera const& camera) const {
-  if (!m_backgroundCache)
+  if (!m_backgroundCache || m_backgroundCacheBlocked)
     return 0;
   return (unsigned)ceil((float)BackgroundCacheMargin / (TilePixels * camera.pixelRatio()));
 }
@@ -410,7 +411,7 @@ void TilePainter::renderTerrainChunks(WorldCamera const& camera, TerrainLayer te
   // Same one tile margin as setup(), so pieces overhanging from just outside the screen are kept.
   RectI visibleTiles = camera.worldTileRect().padded(1);
 
-  if (terrainLayer == TerrainLayer::Background && m_backgroundCache) {
+  if (terrainLayer == TerrainLayer::Background && m_backgroundCache && !m_backgroundCacheBlocked) {
     Mat3F cacheTransformation = Mat3F::identity();
     cacheTransformation.translate(-Vec2F(camera.worldTileRect().min()));
     cacheTransformation.scale(TilePixels * camera.pixelRatio());
@@ -552,19 +553,29 @@ shared_ptr<TilePainter::TerrainChunk const> TilePainter::getTerrainChunk(WorldRe
 
     for (int x = tileRange.xMin(); x < tileRange.xMax(); ++x) {
       for (int y = tileRange.yMin(); y < tileRange.yMax(); ++y) {
+        // Directives can make a tile translucent or hide part of it, so a directed layer must not use the
+        // opaque, occlusion or dark-cell fast paths; draw its quads blended instead.
+        bool foregroundDirected = !renderDirectives.foreground.empty();
+        bool midgroundDirected = !renderDirectives.midground.empty();
+        bool backgroundDirected = !renderDirectives.background.empty();
         bool foregroundOpaque = false;
-        bool foregroundOccludes = this->produceTerrainPrimitives(terrainPrimitives[TerrainLayer::Foreground], TerrainLayer::Foreground, {x, y}, renderData, renderDirectives.foreground, &foregroundOpaque, &opaqueFlags[TerrainLayer::Foreground]);
+        bool foregroundOccludes = this->produceTerrainPrimitives(terrainPrimitives[TerrainLayer::Foreground], TerrainLayer::Foreground, {x, y}, renderData, renderDirectives.foreground,
+            foregroundDirected ? nullptr : &foregroundOpaque, foregroundDirected ? nullptr : &opaqueFlags[TerrainLayer::Foreground]);
         bool midgroundOpaque = false;
-        bool midgroundOccludes = this->produceTerrainPrimitives(terrainPrimitives[TerrainLayer::Midground], TerrainLayer::Midground, {x, y}, renderData, renderDirectives.midground, &midgroundOpaque, &opaqueFlags[TerrainLayer::Midground]);
+        bool midgroundOccludes = this->produceTerrainPrimitives(terrainPrimitives[TerrainLayer::Midground], TerrainLayer::Midground, {x, y}, renderData, renderDirectives.midground,
+            midgroundDirected ? nullptr : &midgroundOpaque, midgroundDirected ? nullptr : &opaqueFlags[TerrainLayer::Midground]);
         // A cell fully covered by an opaque solid block hides the background tiles, parallax and sky behind it.
-        bool occluded = midgroundOccludes || foregroundOccludes || foregroundOpaque || midgroundOpaque;
+        bool occluded = (!midgroundDirected && (midgroundOccludes || midgroundOpaque))
+            || (!foregroundDirected && (foregroundOccludes || foregroundOpaque));
         bool backgroundOpaque = false;
         if (!occluded) {
           int localX = x - tileRange.xMin(), localY = y - tileRange.yMin();
           unsigned bi = (unsigned)(localY / (int)DarkBlockSize) * DarkBlocksPerChunk + (unsigned)(localX / (int)DarkBlockSize);
           PrimLists cellBg;
           this->produceTerrainPrimitives(cellBg.prims, TerrainLayer::Background, {x, y}, renderData, renderDirectives.background,
-              &backgroundOpaque, &cellBg.opaque, &cellBg.cullable);
+              backgroundDirected ? nullptr : &backgroundOpaque,
+              backgroundDirected ? nullptr : &cellBg.opaque,
+              backgroundDirected ? nullptr : &cellBg.cullable);
           unsigned bit = (unsigned)(localX % (int)DarkBlockSize) + (unsigned)(localY % (int)DarkBlockSize) * DarkBlockSize;
           uint64_t cellBit = uint64_t(1) << bit;
           bool cellHasCullable = false, cellHasUncullable = false;
@@ -800,7 +811,7 @@ bool TilePainter::produceTerrainPrimitives(HashMap<QuadZLevel, List<RenderPrimit
             Vec2F(partMin[0], partMax[1]), Vec2F(partRect.xMin(), partRect.yMax()),
             color, 1.0f);
       };
-      auto mask = m_tileTrim ? pieceQuadMask(piecePair.first, textureCoords) : PieceQuadMask();
+      auto mask = (m_tileTrim && renderDirectives.empty()) ? pieceQuadMask(piecePair.first, textureCoords) : PieceQuadMask();
       if (!mask) {
         emitPart(textureCoords, pieceQuadOpaque(piecePair.first, textureCoords));
       } else {
@@ -851,7 +862,7 @@ bool TilePainter::produceTerrainPrimitives(HashMap<QuadZLevel, List<RenderPrimit
             Vec2F(partMin[0], partMax[1]), Vec2F(partRect.xMin(), partRect.yMax()),
             color, 1.0f);
       };
-      auto mask = m_tileTrim ? pieceQuadMask(piecePair.first, textureCoords) : PieceQuadMask();
+      auto mask = (m_tileTrim && renderDirectives.empty()) ? pieceQuadMask(piecePair.first, textureCoords) : PieceQuadMask();
       if (!mask) {
         emitPart(textureCoords, pieceQuadOpaque(piecePair.first, textureCoords));
       } else {
