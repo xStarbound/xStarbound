@@ -480,6 +480,7 @@ The following mods depend on a Starbound fork other than xStarbound, Asterbound,
 
 - [Forgemaster's Inventory - Main Inventory](https://steamcommunity.com/sharedfiles/filedetails/?id=3813931790) — depends on a custom OpenStarbound patch/fork created by its author. xStarbound support for scripted inventory replacements based on the author's patch may be added if there is demand.
 - [Codex - Tooltips for Crafting Recipes](https://steamcommunity.com/sharedfiles/filedetails/?id=3845135358) — depends on a nightly build of an [OpenStarbound fork](https://github.com/Dessix/OpenStarbound/tree/tooltip-hook) created by its author; will not work on any other Starbound fork. The necessary extensions may be added to xStarbound if there is demand.
+- [Polaris Keep Inventory](https://steamcommunity.com/sharedfiles/filedetails/?id=3866751109) — apparently requires a bespoke OpenStarbound patch/fork put out by its author. _Warning:_ The link to that OpenStarbound fork was removed by Steam.
 
 The following mods are dependent on legacy DLLs and thus at least partially _incompatible_ with xStarbound:
 
