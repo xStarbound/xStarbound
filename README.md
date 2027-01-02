@@ -6,15 +6,13 @@ This is a fork of Starbound's source code; all credit for the original code goes
 
 ## **Download the latest release for Linux and Windows [here](https://github.com/xStarbound/xStarbound/releases/latest).**
 
-## Download the v5.2 pre-release (adds performance optimisations) [here](https://github.com/xStarbound/xStarbound/releases/tag/v5.2-pre-2).
-
 **Older releases [are also available](https://github.com/xStarbound/xStarbound/releases). FreeBSD builds are available on [GitHub CI](https://github.com/xStarbound/xStarbound/actions).**
 
 ## Features and fixes
 
 ### Main features and fixes
 
-- **Overhauled OpenGL renderer (xGL) in v5.2+, bringing massive performance optimisations for heavy modpacks and «potato» systems (@Renkoto, AI-assisted). Included are performance fixes for heavy fog/blizzard/sandstorm weather, tile rendering optimisations and more.** The optimisations are configurable. See [`$docs/rendering/optimizations.md`](doc/rendering/optimizations.md) for details and settings.
+- **Overhauled OpenGL renderer (xGL) in v5.2+, bringing massive performance optimisations for «potato» systems (@Renkoto, AI-assisted). Included are performance fixes for heavy fog/blizzard/sandstorm weather, tile rendering optimisations and more.** The optimisations are configurable. See [`$docs/rendering/optimizations.md`](doc/rendering/optimizations.md) for details and settings.
 - **Advanced mod and save management in v5.1+, with quality-of-life features.** xClient significantly updates Starbound's mod manager (nearly useless in retail) and adds a save manager on top, plus a quick-access Workshop button and quite a few QoL features for mod management. (By @Rebta; AI-generated code. Some additions by @FezzedOne.)
   - Mod/asset files can be hot-swapped (including mod additions and removals) on xClient; reload at the title screen or in xClient's mod manager. Also added full granular mod loading support.
   - Mods can be enabled or disabled in xClient's mod manager without restarting the client.
