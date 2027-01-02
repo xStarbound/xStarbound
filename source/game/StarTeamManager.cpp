@@ -86,6 +86,50 @@ Maybe<Uuid> TeamManager::getTeam(Uuid const& playerUuid) const {
   return {};
 }
 
+Maybe<Uuid> TeamManager::scriptCreateTeam(Uuid const& leaderUuid) {
+  RecursiveMutexLocker lock(m_mutex);
+  if (!playerWithUuidExists(leaderUuid))
+    return {};
+  // If the player is already in a team, leave it so the new team starts clean.
+  if (auto existingTeam = getTeam(leaderUuid))
+    removeFromTeam(leaderUuid, *existingTeam);
+  return createTeam(leaderUuid);
+}
+
+bool TeamManager::scriptAddToTeam(Uuid const& playerUuid, Uuid const& teamUuid) {
+  RecursiveMutexLocker lock(m_mutex);
+  if (!playerWithUuidExists(playerUuid) || !m_teams.contains(teamUuid))
+    return false;
+  auto currentTeam = getTeam(playerUuid);
+  if (currentTeam && *currentTeam == teamUuid)
+    return true;
+  return addToTeam(playerUuid, teamUuid);
+}
+
+bool TeamManager::scriptRemoveFromTeam(Uuid const& playerUuid) {
+  RecursiveMutexLocker lock(m_mutex);
+  if (auto teamUuid = getTeam(playerUuid))
+    return removeFromTeam(playerUuid, *teamUuid);
+  return false;
+}
+
+bool TeamManager::scriptMakeLeader(Uuid const& playerUuid) {
+  RecursiveMutexLocker lock(m_mutex);
+  if (auto teamUuid = getTeam(playerUuid)) {
+    m_teams.get(*teamUuid).leaderUuid = playerUuid;
+    return true;
+  }
+  return false;
+}
+
+Maybe<pair<Uuid, List<Uuid>>> TeamManager::scriptTeamInfo(Uuid const& teamUuid) {
+  RecursiveMutexLocker lock(m_mutex);
+  if (!m_teams.contains(teamUuid))
+    return {};
+  auto const& team = m_teams.get(teamUuid);
+  return pair<Uuid, List<Uuid>>{team.leaderUuid, team.members.keys()};
+}
+
 void TeamManager::purgeInvitationsFor(Uuid const& playerUuid) {
   m_invitations.remove(playerUuid);
   m_polledInvitations.remove(playerUuid);

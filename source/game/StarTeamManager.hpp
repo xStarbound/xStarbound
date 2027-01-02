@@ -32,6 +32,16 @@ public:
   HashMap<Uuid, TeamNumber> getPvpTeams();
   Maybe<Uuid> getTeam(Uuid const& playerUuid) const;
 
+  // Script-facing team management for universe server Lua (see `universe.createTeam` and friends).
+  // These bypass invitations and `"secureTeams"` checks, since they're only callable by server-side scripts. Gated behind
+  // `"allowScriptedTeams"` in the server config.
+  Maybe<Uuid> scriptCreateTeam(Uuid const& leaderUuid);
+  bool scriptAddToTeam(Uuid const& playerUuid, Uuid const& teamUuid);
+  bool scriptRemoveFromTeam(Uuid const& playerUuid);
+  bool scriptMakeLeader(Uuid const& playerUuid);
+  // Returns the leader's UUID and all member UUIDs (leader included), or nothing if no such team exists.
+  Maybe<pair<Uuid, List<Uuid>>> scriptTeamInfo(Uuid const& teamUuid);
+
 private:
   struct TeamMember {
     String name;
