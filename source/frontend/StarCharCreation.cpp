@@ -403,7 +403,7 @@ void CharCreationPane::changed() {
   auto textBox = fetchChild<TextBoxWidget>("name");
   size_t speciesChoice = m_speciesChoice < m_speciesList.size() ? m_speciesChoice : 0;
   if (m_speciesList.empty()) return;
-  String speciesName = m_isExistingPlayer ? m_previewPlayer->species() : m_speciesList[speciesChoice];
+  String speciesName = m_speciesList[speciesChoice]; // m_isExistingPlayer ? m_previewPlayer->species() : m_speciesList[speciesChoice];
   speciesName = speciesName.toLower();
   auto speciesDb = Root::singleton().speciesDatabase();
   auto const& loadedSpecies = speciesDb->allSpecies();
