@@ -1538,7 +1538,9 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       }
     }
 
-    renderData.tileLightMap.reset(lightSize, PixelFormat::RGBA32);
+    // The tile light map is only ever written to by tile placement previews, so keep it as a 1x1
+    // empty image unless one is actually present. It is expanded to the full light map size below.
+    renderData.tileLightMap.reset(Vec2U(1, 1), PixelFormat::RGBA32);
     renderData.tileLightMap.fill(Vec4B::filled(0));
 
     if (m_fullBright || lightingWindowTooLarge) {
@@ -1755,6 +1757,10 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
     }
 
     if (previewTile.updateLight && !fancyLighting) {
+      if (renderData.tileLightMap.size() != lightSize) {
+        renderData.tileLightMap.reset(lightSize, PixelFormat::RGBA32);
+        renderData.tileLightMap.fill(Vec4B::filled(0));
+      }
       Vec2I lightArrayPos = m_geometry.diff(previewTile.position, renderData.lightMinPosition);
       if (lightArrayPos[0] >= 0 && lightArrayPos[0] < (int)renderData.tileLightMap.width() && lightArrayPos[1] >= 0 && lightArrayPos[1] < (int)renderData.tileLightMap.height())
         renderData.tileLightMap.set(Vec2U(lightArrayPos), previewTile.light);

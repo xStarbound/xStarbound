@@ -34,12 +34,17 @@ public:
   void setEffectTexture(String const& textureName, Image const& image) override;
   void setTexture(String const& textureName, Image const& image) override;
   void setTileGridSize(Vec2U tileGridSize) override;
+  void setFrameBufferHdr(String const& frameBufferId, bool hdr) override;
+  void setBlendModeOverride(Maybe<BlendMode> const& mode) override;
+  void setWorldDirectToScreen(bool direct) override;
   Vec2U currentFrameBufferSize() const override;
   String currentEffectName() const override;
 
   void setScissorRect(Maybe<RectI> const& scissorRect) override;
 
   bool switchEffectConfig(String const& name) override;
+  bool copyEffectState(String const& from, String const& to) override;
+  bool clearFrameBuffer(String const& id) override;
 
   TexturePtr createTexture(Image const& texture, TextureAddressing addressing, TextureFiltering filtering) override;
   void setSizeLimitEnabled(bool enabled) override;
@@ -49,7 +54,7 @@ public:
 
   List<RenderPrimitive>& immediatePrimitives() override;
   void render(RenderPrimitive primitive) override;
-  void renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation) override;
+  void renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation, bool replace) override;
 
   void flush() override;
 
@@ -152,7 +157,7 @@ private:
     HashSet<TexturePtr> usedTextures;
     List<GlVertexBuffer> vertexBuffers;
 
-    bool useMultiTexturing;
+    bool useMultiTexturing = true;
   };
 
   struct EffectParameter {
@@ -169,6 +174,8 @@ private:
     TextureFiltering textureFiltering = TextureFiltering::Linear;
     GLint textureSizeUniform = -1;
     RefPtr<GlLoneTexture> textureValue;
+    // Last image uploaded to textureValue, so an unchanged image is not uploaded again.
+    Image uploadedImage;
   };
 
   struct GlFrameBuffer : RefCounter {
@@ -183,6 +190,8 @@ private:
     List<RefPtr<GlLoneTexture>> extraAttachments;
 
     bool hasAlt = false;
+    // Set when an effect renders into the alt buffer. Unused alt buffers do not need clearing.
+    bool altUsed = false;
     bool swapped = false;
     GLuint altId = 0;
     RefPtr<GlLoneTexture> altTexture;
@@ -191,21 +200,31 @@ private:
     Json config;
     JsonArray attachmentConfigs;
     Maybe<String> explicitFormat;
+    Maybe<String> configuredFormat;
+    bool reducedPrecision = false;
     SizeMode sizeMode = SizeMode::Screen;
     unsigned sizeDiv = 1;
     unsigned sizeMul = 1;
+    // Extra pixels added on every side of a screen sized buffer.
+    unsigned sizeMargin = 0;
     Maybe<Vec2U> overrideSize;
     Vec2U currentSize = Vec2U(256, 256);
     bool alpha = false;
     bool hdr = false;
     bool clear = true;
+    Maybe<Vec4F> clearColor;
     bool blitted = false;
+    // Set each frame when clear is on; cleared the first time the buffer is used that frame.
+    bool needsClear = false;
 
     GlFrameBuffer(Json const& config);
     ~GlFrameBuffer();
 
     void enableAlt();
     void resize(Vec2U const& newSize);
+    bool canReducePrecision() const;
+    void setReducedPrecision(bool reduced);
+    void reallocateTextures();
     GLuint drawId() const;
     GLuint readId(bool useAlt) const;
     RefPtr<GlLoneTexture> resolveForSampling(bool useAlt, unsigned attachmentIdx = 0);
@@ -232,6 +251,7 @@ private:
   };
 
   static bool logGlErrorSummary(String prefix);
+  static bool sameImageData(Image const& a, Image const& b);
   static void uploadTextureImage(PixelFormat pixelFormat, Vec2U size, uint8_t const* data);
   static void parseGlTextureFormat(Maybe<String> const& explicitFormat, bool hdr, bool alpha, GLenum& internalFormat, GLenum& format, GLenum& type);
   static void uploadUniformValue(GLint loc, RenderEffectParameter const& value);
@@ -242,7 +262,7 @@ private:
 
   void flushImmediatePrimitives();
 
-  void renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F const& transformation);
+  void renderGlBuffer(GlRenderBuffer const& renderBuffer, Mat3F const& transformation, bool replace = false);
 
   void setupGlUniforms(Effect& effect);
   void applyBlendMode(BlendMode mode);
@@ -252,6 +272,8 @@ private:
   RefPtr<OpenGl20Renderer::GlFrameBuffer> getGlFrameBuffer(String const& id);
   void blitGlFrameBuffer(RefPtr<OpenGl20Renderer::GlFrameBuffer> const& frameBuffer, bool useAlt = false);
   void switchGlFrameBuffer(RefPtr<OpenGl20Renderer::GlFrameBuffer> const& frameBuffer, bool swapBefore = false);
+  void ensureGlFrameBufferCleared(GlFrameBuffer& frameBuffer);
+  void clearDefaultFramebuffer();
 
   Vec2U m_screenSize;
   Vec2U m_tileGridSize = Vec2U(64, 64);
@@ -276,16 +298,22 @@ private:
   StringMap<RenderEffectParameter> m_globalParameters;
 
   StringMap<RefPtr<GlLoneTexture>> m_textures;
+  // Last image uploaded to each shared texture, so an unchanged image is not uploaded again.
+  StringMap<Image> m_uploadedImages;
   StringMap<RefPtr<GlFrameBuffer>> m_frameBuffers;
+
   RefPtr<GlFrameBuffer> m_currentFrameBuffer;
   BlendMode m_currentBlendMode = BlendMode::Alpha;
+  Maybe<BlendMode> m_blendModeOverride;
+  bool m_defaultNeedsClear = false;
+  bool m_worldDirect = false;
 
   RefPtr<GlTexture> m_whiteTexture;
 
   Maybe<RectI> m_scissorRect;
 
-  bool m_limitTextureGroupSize;
-  bool m_useMultiTexturing;
+  bool m_limitTextureGroupSize = false;
+  bool m_useMultiTexturing = true;
   List<shared_ptr<GlTextureGroup>> m_liveTextureGroups;
 
   List<RenderPrimitive> m_immediatePrimitives;

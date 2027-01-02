@@ -1,10 +1,10 @@
 #include "StarJson.hpp"
+#include "StarFile.hpp"
+#include "StarFormat.hpp"
+#include "StarIterator.hpp"
 #include "StarJsonBuilder.hpp"
 #include "StarJsonPath.hpp"
-#include "StarFormat.hpp"
 #include "StarLexicalCast.hpp"
-#include "StarIterator.hpp"
-#include "StarFile.hpp"
 
 namespace Star {
 
@@ -193,9 +193,23 @@ bool Json::toBool() const {
   return m_data.get<bool>();
 }
 
+// FezzedOne: From https://github.com/meta/hhvm/issues/5932 but with a few changes added to coerce any out-of-range values to zero. {
+inline int64_t toInt64(double v) {
+  return (v >= 0.0
+              ? (v < (double)std::numeric_limits<int64_t>::max() ? (int64_t)v : 0)
+              : (v < 0.0 ? (v < (double)std::numeric_limits<int64_t>::min() ? 0 : (int64_t)v) : 0));
+}
+
+inline uint64_t toUInt64(double v) {
+  return (v >= 0.0
+              ? (v < (double)std::numeric_limits<uint64_t>::max() ? (uint64_t)v : 0u)
+              : 0u);
+}
+// }
+
 int64_t Json::toInt() const {
   if (type() == Type::Float) {
-    return (int64_t)m_data.get<double>();
+    return toInt64(m_data.get<double>());
   } else if (type() == Type::Int) {
     return m_data.get<int64_t>();
   } else {
@@ -205,9 +219,10 @@ int64_t Json::toInt() const {
 
 uint64_t Json::toUInt() const {
   if (type() == Type::Float) {
-    return (uint64_t)m_data.get<double>();
+    return toUInt64(m_data.get<double>());
   } else if (type() == Type::Int) {
-    return (uint64_t)m_data.get<int64_t>();
+    int64_t v = m_data.get<int64_t>();
+    return v >= 0 ? (uint64_t)v : 0;
   } else {
     throw JsonException::format("Improper conversion to unsigned int from {}", typeName());
   }
@@ -263,50 +278,51 @@ Maybe<Json> Json::opt() const {
   return *this;
 }
 
+// FezzedOne: JSON `opt<X>` methods no longer throw on items of the wrong non-null type, instead returning an empty `Maybe`.
 Maybe<double> Json::optDouble() const {
-  if (isNull())
+  if (!(isType(Type::Float) || isType(Type::Int)))
     return {};
   return toDouble();
 }
 
 Maybe<float> Json::optFloat() const {
-  if (isNull())
+  if (!(isType(Type::Float) || isType(Type::Int)))
     return {};
   return toFloat();
 }
 
 Maybe<bool> Json::optBool() const {
-  if (isNull())
+  if (!isType(Type::Bool))
     return {};
   return toBool();
 }
 
 Maybe<int64_t> Json::optInt() const {
-  if (isNull())
+  if (!(isType(Type::Float) || isType(Type::Int)))
     return {};
   return toInt();
 }
 
 Maybe<uint64_t> Json::optUInt() const {
-  if (isNull())
+  if (!(isType(Type::Float) || isType(Type::Int)))
     return {};
   return toUInt();
 }
 
 Maybe<String> Json::optString() const {
-  if (isNull())
+  if (!isType(Type::String))
     return {};
   return toString();
 }
 
 Maybe<JsonArray> Json::optArray() const {
-  if (isNull())
+  if (!isType(Type::Array))
     return {};
   return toArray();
 }
 
 Maybe<JsonObject> Json::optObject() const {
-  if (isNull())
+  if (!isType(Type::Object))
     return {};
   return toObject();
 }
@@ -371,51 +387,52 @@ Json Json::get(size_t index, Json def) const {
   return def;
 }
 
+// FezzedOne: These methods with defined values no longer throw on wrong non-null types, instead returning the defined default.
 double Json::getDouble(size_t index, double def) const {
   if (auto p = ptr(index))
-    return p->toDouble();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toDouble() : def;
   return def;
 }
 
 float Json::getFloat(size_t index, float def) const {
   if (auto p = ptr(index))
-    return p->toFloat();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toFloat() : def;
   return def;
 }
 
 bool Json::getBool(size_t index, bool def) const {
   if (auto p = ptr(index))
-    return p->toBool();
+    return p->isType(Type::Bool) ? p->toBool() : def;
   return def;
 }
 
 int64_t Json::getInt(size_t index, int64_t def) const {
   if (auto p = ptr(index))
-    return p->toInt();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toInt() : def;
   return def;
 }
 
 uint64_t Json::getUInt(size_t index, int64_t def) const {
   if (auto p = ptr(index))
-    return p->toUInt();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toUInt() : def;
   return def;
 }
 
 String Json::getString(size_t index, String def) const {
   if (auto p = ptr(index))
-    return p->toString();
+    return p->isType(Type::String) ? p->toString() : def;
   return def;
 }
 
 JsonArray Json::getArray(size_t index, JsonArray def) const {
   if (auto p = ptr(index))
-    return p->toArray();
+    return p->isType(Type::Array) ? p->toArray() : def;
   return def;
 }
 
 JsonObject Json::getObject(size_t index, JsonObject def) const {
   if (auto p = ptr(index))
-    return p->toObject();
+    return p->isType(Type::Object) ? p->toObject() : def;
   return def;
 }
 
@@ -425,6 +442,7 @@ Json Json::get(String const& key) const {
   throw JsonException(strf("No such key in Json::get(\"{}\")", key));
 }
 
+// FezzedOne: These still throw on the wrong type.
 double Json::getDouble(String const& key) const {
   return get(key).toDouble();
 }
@@ -463,59 +481,60 @@ Json Json::get(String const& key, Json def) const {
   return def;
 }
 
+// FezzedOne: Same with these methods. They now return the defined value rather than throwing on wrong non-null types.
 double Json::getDouble(String const& key, double def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toDouble();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toDouble() : def;
   return def;
 }
 
 float Json::getFloat(String const& key, float def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toFloat();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toFloat() : def;
   return def;
 }
 
 bool Json::getBool(String const& key, bool def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toBool();
+    return p->isType(Type::Bool) ? p->toBool() : def;
   return def;
 }
 
 int64_t Json::getInt(String const& key, int64_t def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toInt();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toInt() : def;
   return def;
 }
 
 uint64_t Json::getUInt(String const& key, int64_t def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toUInt();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toUInt() : def;
   return def;
 }
 
 String Json::getString(String const& key, String def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toString();
+    return p->isType(Type::String) ? p->toString() : def;
   return def;
 }
 
 JsonArray Json::getArray(String const& key, JsonArray def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toArray();
+    return p->isType(Type::Array) ? p->toArray() : def;
   return def;
 }
 
 JsonObject Json::getObject(String const& key, JsonObject def) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toObject();
+    return p->isType(Type::Object) ? p->toObject() : def;
   return def;
 }
 
@@ -526,59 +545,60 @@ Maybe<Json> Json::opt(String const& key) const {
   return {};
 }
 
+// FezzedOne: And same with these methods. They now return an empty `Maybe` rather than throwing on wrong non-null types.
 Maybe<double> Json::optDouble(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toDouble();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toDouble() : Maybe<double>{};
   return {};
 }
 
 Maybe<float> Json::optFloat(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toFloat();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toFloat() : Maybe<float>{};
   return {};
 }
 
 Maybe<bool> Json::optBool(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toBool();
+    return p->isType(Type::Bool) ? p->toBool() : Maybe<bool>{};
   return {};
 }
 
 Maybe<int64_t> Json::optInt(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toInt();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toInt() : Maybe<int64_t>{};
   return {};
 }
 
 Maybe<uint64_t> Json::optUInt(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toUInt();
+    return ((p->isType(Type::Float) || p->isType(Type::Int))) ? p->toUInt() : Maybe<uint64_t>{};
   return {};
 }
 
 Maybe<String> Json::optString(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toString();
+    return p->isType(Type::String) ? p->toString() : Maybe<String>{};
   return {};
 }
 
 Maybe<JsonArray> Json::optArray(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toArray();
+    return p->isType(Type::Array) ? p->toArray() : Maybe<JsonArray>{};
   return {};
 }
 
 Maybe<JsonObject> Json::optObject(String const& key) const {
   auto p = ptr(key);
   if (p && *p)
-    return p->toObject();
+    return p->isType(Type::Object) ? p->toObject() : Maybe<JsonObject>{};
   return {};
 }
 
@@ -586,6 +606,7 @@ Json Json::query(String const& q) const {
   return JsonPath::pathGet(*this, JsonPath::parseQueryPath, q);
 }
 
+// FezzedOne: These still throw on the wrong type.
 double Json::queryDouble(String const& q) const {
   return JsonPath::pathGet(*this, JsonPath::parseQueryPath, q).toDouble();
 }
@@ -624,59 +645,60 @@ Json Json::query(String const& query, Json def) const {
   return def;
 }
 
+// FezzedOne: Same with these query methods. They now return the defined value rather than throwing on wrong non-null types.
 double Json::queryDouble(String const& query, double def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toDouble();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toDouble() : def;
   return def;
 }
 
 float Json::queryFloat(String const& query, float def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toFloat();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toFloat() : def;
   return def;
 }
 
 bool Json::queryBool(String const& query, bool def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toBool();
+    return json->isType(Type::Bool) ? json->toBool() : def;
   return def;
 }
 
 int64_t Json::queryInt(String const& query, int64_t def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toInt();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toInt() : def;
   return def;
 }
 
 uint64_t Json::queryUInt(String const& query, uint64_t def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toUInt();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toUInt() : def;
   return def;
 }
 
 String Json::queryString(String const& query, String const& def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toString();
+    return json->isType(Type::String) ? json->toString() : def;
   return def;
 }
 
 JsonArray Json::queryArray(String const& query, JsonArray def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toArray();
+    return json->isType(Type::Array) ? json->toArray() : def;
   return def;
 }
 
 JsonObject Json::queryObject(String const& query, JsonObject def) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, query);
   if (json && *json)
-    return json->toObject();
+    return json->isType(Type::Object) ? json->toObject() : def;
   return def;
 }
 
@@ -687,59 +709,60 @@ Maybe<Json> Json::optQuery(String const& path) const {
   return {};
 }
 
+// FezzedOne: Also the same with these query methods. They now return an empty `Maybe` rather than throwing on wrong non-null types.
 Maybe<double> Json::optQueryDouble(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toDouble();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toDouble() : Maybe<double>{};
   return {};
 }
 
 Maybe<float> Json::optQueryFloat(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toFloat();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toFloat() : Maybe<float>{};
   return {};
 }
 
 Maybe<bool> Json::optQueryBool(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toBool();
+    return json->isType(Type::Bool) ? json->toBool() : Maybe<bool>{};
   return {};
 }
 
 Maybe<int64_t> Json::optQueryInt(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toInt();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toInt() : Maybe<int64_t>{};
   return {};
 }
 
 Maybe<uint64_t> Json::optQueryUInt(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toUInt();
+    return ((json->isType(Type::Float) || json->isType(Type::Int))) ? json->toUInt() : Maybe<uint64_t>{};
   return {};
 }
 
 Maybe<String> Json::optQueryString(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toString();
+    return json->isType(Type::String) ? json->toString() : Maybe<String>{};
   return {};
 }
 
 Maybe<JsonArray> Json::optQueryArray(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toArray();
+    return json->isType(Type::Array) ? json->toArray() : Maybe<JsonArray>{};
   return {};
 }
 
 Maybe<JsonObject> Json::optQueryObject(String const& path) const {
   auto json = JsonPath::pathFind(*this, JsonPath::parseQueryPath, path);
   if (json && *json)
-    return json->toObject();
+    return json->isType(Type::Object) ? json->toObject() : Maybe<JsonObject>{};
   return {};
 }
 
@@ -975,12 +998,10 @@ void Json::getHash(XXHash3& hasher) const {
     else if (type == Json::Type::String) {
       const String& str = *m_data.get<StringConstPtr>();
       hasher.push(str.utf8Ptr(), str.utf8Size());
-    }
-    else if (type == Json::Type::Array) {
+    } else if (type == Json::Type::Array) {
       for (Json const& json : *m_data.get<JsonArrayConstPtr>())
         json.getHash(hasher);
-    }
-    else if (type == Json::Type::Object) {
+    } else if (type == Json::Type::Object) {
       for (auto const& pair : *m_data.get<JsonObjectConstPtr>()) {
         hasher.push(pair.first.utf8Ptr(), pair.first.utf8Size());
         pair.second.getHash(hasher);
@@ -1080,4 +1101,4 @@ bool jsonPartialMatch(Json const& base, Json const& compare) {
   }
 }
 
-}
+} // namespace Star

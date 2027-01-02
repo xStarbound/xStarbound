@@ -50,6 +50,9 @@ public:
   void setCameraPosition(WorldGeometry const& worldGeometry, Vec2F const& position);
 
   WorldCamera& camera();
+  // Extra tiles around the screen that the render data needs for the background cache.
+  unsigned backgroundCacheMarginTiles() const;
+  void invalidateBackgroundCache();
 
   void update(float dt);
   void render(WorldRenderData& renderData, function<void()> lightWaiter, Maybe<Vec3F> const& lightMultiplier = {},
@@ -57,13 +60,18 @@ public:
       function<void(RenderStage)> stageCallback = {});
   void adjustLighting(WorldRenderData& renderData, Maybe<Vec3F> const& lightMultiplier = {});
 
+  // Allow skipping sky, orbiters and rays under opaque parallax pixels. Turn off while a shader that reads the
+  // sky runs (the "preWorld" stage).
+  void setSkyOcclusion(bool allowed) { m_skyOcclusionAllowed = allowed; }
+
 private:
+  bool m_skyOcclusionAllowed = true;
   void renderParticles(WorldRenderData& renderData, Particle::Layer layer, Directives const& renderDirectives = Directives());
   void renderBars(WorldRenderData& renderData, Directives const& renderDirectives = Directives());
 
   void drawEntityLayer(List<Drawable> drawables, EntityHighlightEffect highlightEffect = EntityHighlightEffect());
 
-  void drawDrawable(Drawable drawable, Directives const& renderDirectives = Directives());
+  void drawDrawable(Drawable drawable, Directives const& renderDirectives = Directives(), float screenScale = 1.0f);
   void drawDrawableSet(List<Drawable>& drawable, Directives const& renderDirectives = Directives());
 
   WorldCamera m_camera;
@@ -87,6 +95,9 @@ private:
   DrawablePainterPtr m_drawablePainter;
   EnvironmentPainterPtr m_environmentPainter;
   TilePainterPtr m_tilePainter;
+  // Whether the world shader is the stock one. Checked again after the renderer is reloaded.
+  bool stockWorldShader();
+  Maybe<bool> m_stockWorldShader;
 
   Json m_highlightConfig;
   Map<EntityHighlightEffectType, pair<Directives, Directives>> m_highlightDirectives;
@@ -113,6 +124,17 @@ private:
   bool m_hasLastStaticParamsHash = false;
 
   float m_preloadTextureChance;
+
+  // Soft particle pass: large soft images (fog, dust, glows) are drawn into a small frame buffer and
+  // blended over the world in one pass per particle layer, which cuts their fill cost.
+  // softParticlesDiv is the buffer divisor: 4 (default, quarter size) or 2 (half size).
+  // softParticlesMinScreens skips the pass when the layer has less soft area than that.
+  // Set softParticles to false to disable.
+  bool m_softParticlesAllowed = false;
+  int m_softParticleDiv = 4;
+  float m_softParticleMinScreens = 0.5f;
+  float m_softParticleMinPixels = 24.0f;
+  bool m_currentFullbright = false;
 };
 
 } // namespace Star
